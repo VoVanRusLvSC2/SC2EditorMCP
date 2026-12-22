@@ -1,0 +1,48 @@
+{
+  "sourceArtifactsSha256": {
+    "unit-delete-archive-comparison.json": "826b82444dc731e7ef1746c7dd31b966b5968bc4c1d1366f6d3827b8a84931ae",
+    "unit-reopen-1797939749758.json": "df2cb01095ab475f4bba84460df3d79310e1b02264b8d80258ad4e401d5db3f2",
+    "audit-terminal-second.json": "f4774b056d161fb06ac076aae33ae0948de86a92243a393ddc3c683f71e39ba6",
+    "recovery-stage-recheck.json": "302912b66b69eadd8a69580a83fef48f5f9cd4a0117715a3a03c39509e5405c2"
+  },
+  "placementDeletion": {
+    "comparison": {
+      "removed": [
+        "7"
+      ],
+      "added": [],
+      "changedRemaining": [],
+      "remaining": {
+        "3": "<ObjectPoint Color=\"0,0,0,0\" Id=\"3\" Name=\"Cache\" Position=\"28,48,0\" Scale=\"1,1,1\" Type=\"Normal\"></ObjectPoint>",
+        "2": "<ObjectPoint Color=\"0,0,0,0\" Id=\"2\" Name=\"Relay\" Position=\"54,79,0\" Scale=\"1,1,1\" Type=\"Normal\"></ObjectPoint>",
+        "1": "<ObjectPoint Color=\"0,0,0,0\" Id=\"1\" Name=\"Camp\" Position=\"54,17,0\" Scale=\"1,1,1\" Type=\"Normal\"></ObjectPoint>",
+        "4": "<ObjectPoint Color=\"0,0,0,0\" Id=\"4\" Name=\"Relay_Navigation\" Position=\"38,40,0\" Scale=\"1,1,1\" Type=\"Normal\"></ObjectPoint>",
+        "6": "<ObjectUnit Id=\"6\" Player=\"1\" Position=\"40,40,0\" Scale=\"1,1,1\" UnitType=\"Marine\"></ObjectUnit>",
+        "5": "<ObjectUnit Id=\"5\" Player=\"1\" Position=\"39,40,0\" Scale=\"1,1,1\" UnitType=\"Marine\"></ObjectUnit>"
+      },
+      "differentComponents": [
+        "documentheader",
+        "objects",
+        "objects.version"
+      ]
+    },
+    "reopenedArchiveSha256": "c4e8d4e1d899f8702978da88851c8cfde3af9423d1a28194b1e68d4aed5dca0a",
+    "reopenedUnitCount": 2
+  },
+  "editor.data.audit": {
+    "status": "FAILED",
+    "nativeError": 171,
+    "nativeLog": "Data resource audit: Original Archive Browser did not become ready"
+  },
+  "recovery.build": {
+    "runtime": {
+      "version": "3.2.6",
+      "revision": "d01d9c48fa7698783457da5c27d94d80ca164a88"
+    },
+    "sourceSha256": "a813ac5ecb278d9c0cc7f39ad4eaceab0afa9a6362a094ef5c23ddb91f316e5f",
+    "galaxySha256": "dc9b4bbc23e18526af8b842cdb7f9244ab7fdf72f06576ba74bf09d4177ead3d",
+    "nativeCompiler": "NOT_EXECUTED",
+    "status": "recovery_failed",
+    "failedStage": "GENERATE_FRESH_TRIGGERS"
+  }
+}
