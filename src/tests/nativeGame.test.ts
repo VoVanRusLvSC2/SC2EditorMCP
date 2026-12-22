@@ -5,13 +5,19 @@ import {promises as fs} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {Workspace} from '../core/workspace.js';
-import {NativeGameBridge} from '../integrations/game/bridge.js';
+import {NativeGameBridge,redactGameSecrets} from '../integrations/game/bridge.js';
 import {GameStdioClient,type GameClient,type GameResult} from '../integrations/game/transport.js';
 import {registerNativeGameTools} from '../integrations/game/tools.js';
 import type {McpServer} from '@modelcontextprotocol/server';
 import {createHash} from 'node:crypto';
 import {verifyGameRuntime} from '../integrations/game/runtime.js';
 import {actionEventsSchema} from '../integrations/game/actionEvents.js';
+
+test('a failed Toolkit subprocess never exposes its positional session credential',()=>{
+  const error="Command '['helper.exe', 'private-session']' returned non-zero exit status 2.";
+  assert.deepEqual(redactGameSecrets({error}),{error:'Game Toolkit subprocess exited with status 2'});
+  assert.equal(redactGameSecrets(error),'Game Toolkit subprocess exited with status 2');
+});
 import {NativeWorkflowGate} from '../modules/testing/gate.js';
 const ok=(data:unknown):GameResult=>({content:[{type:'text',text:JSON.stringify(data)}]});
 const launchOk=()=>ok({status:'ok',attached:true,hidden:true,mapConfirmed:true});

@@ -1,0 +1,36 @@
+{
+  "toolkitMain": "fdad456",
+  "testedReleaseAdapter": "0.1.0-dev.12",
+  "build": 98745,
+  "driver": "Mesa Lavapipe 26.3.3 x64",
+  "devices": [
+    {
+      "name": "Intel(R) UHD Graphics",
+      "type": "VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU",
+      "missingPrerequisites": [
+        "VK_KHR_maintenance5",
+        "VK_KHR_maintenance6",
+        "VK_KHR_load_store_op_none"
+      ],
+      "pushConstantBytes": 256
+    },
+    {
+      "name": "llvmpipe (LLVM 23.1.8, 256 bits)",
+      "type": "VK_PHYSICAL_DEVICE_TYPE_CPU",
+      "missingPrerequisites": [],
+      "pushConstantBytes": 256
+    }
+  ],
+  "graphicsBackendReported": "Vulkan offscreen D3D9",
+  "actualGameDeviceConfirmed": false,
+  "cpuGameRenderingVerified": false,
+  "mapLoadAcknowledged": false,
+  "gameAttach": "failed",
+  "subprocessExitCode": 2,
+  "startTime": "2026-12-22T16:00:48.461Z",
+  "sourceBefore": "977ebead137c0aaff8f26f3bf09ffc5f7f9be77c7a2e4cc6f99ca12121aef9fd",
+  "sourceAfter": "977ebead137c0aaff8f26f3bf09ffc5f7f9be77c7a2e4cc6f99ca12121aef9fd",
+  "sourceUnchanged": true,
+  "registryCleanup": "Temporary registration removed",
+  "uiTemplateControls": "ui-template-controls-2026-12-22.json"
+}

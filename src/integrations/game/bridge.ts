@@ -45,6 +45,10 @@ async function canonicalDirectoryTarget(file:string){
 }
 /** Tokens remain in private upstream session files, never in public MCP replies. */
 export function redactGameSecrets(value:any):any {
+  if(typeof value==='string' && value.includes("Command '[")){
+    const status=value.match(/returned non-zero exit status (\d+)/);
+    return status ? 'Game Toolkit subprocess exited with status '+status[1] : 'Game Toolkit subprocess failed';
+  }
   if(Array.isArray(value))return value.map(redactGameSecrets);
   if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,/token|secret|nonce/i.test(k)?'[redacted]':redactGameSecrets(v)]));
   return value;
@@ -110,7 +114,7 @@ export class NativeGameBridge {
     const result=await this.client!.call(method,args);
     return {...result,structuredContent:result.structuredContent?redactGameSecrets(result.structuredContent):undefined,content:result.content.map(item=>{
       if(item.type!=='text'||!item.text)return item;
-      try{return {...item,text:JSON.stringify(redactGameSecrets(JSON.parse(item.text)))};}catch{return item;}
+      try{return {...item,text:JSON.stringify(redactGameSecrets(JSON.parse(item.text)))};}catch{return {...item,text:redactGameSecrets(item.text)};}
     })};
   }
   async attach(file:string,timeout=120,renderBackend:'auto'|'legacy'|'vulkan'|'cpu'='auto'){return this.serial(async()=>{
