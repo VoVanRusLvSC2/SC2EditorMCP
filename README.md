@@ -12,7 +12,7 @@ a destination folder. Inside the extracted folder, launch `SC2-UI-Workbench.exe`
 for the browser interface or configure your MCP client to run `SC2-MCP.cmd` with
 your map workspace as its argument. Both launchers use the included Node.js.
 For managed installation and diagnostics, the same folder includes
-`SC2MCP.ps1`. Game Toolkit and private ModKit are installed separately.
+`SC2MCP.ps1`. Game Toolkit is installed separately. For ModKit, run `npm run modkit:setup` to install the pinned public upstream dependencies. [ModKit setup](docs/MODKIT_INTEGRATION.md)
 
 **[SC2 Data Helper optimizer](docs/DATA_FAMILY_LAYOUT.md)** updates automatically on Windows. Use `data.optimizer_status` to check the installed version, then preview family export, collection edits, unused records, duplicate consolidation or GameData imports from another project.
 

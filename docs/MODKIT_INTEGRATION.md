@@ -1,20 +1,18 @@
 # ModKit: Data, CASC and map preview
 
-Our MCP uses the optional local Host/SDK and SC2 bootloader from [ModKit](https://github.com/hometlt/ModKit) and [ModKit-Blizzard](https://github.com/hometlt/ModKit-Blizzard). `map.preview` uses their world renderer, not the `terrain.preview` technical picture.
+Our MCP uses the optional local Host/SDK and SC2 bootloader from [ModKit](https://github.com/hometlt/ModKit) and [ModKit-Blizzard](https://github.com/hometlt/modkit-extensions-blizzard). `map.preview` uses their world renderer, not the `terrain.preview` technical picture.
 
 The project owner credits **vise** and the upstream contributors for ModKit and its Blizzard extensions.
-Keep these checkouts private. The public workflow builds without the optional runtime.
-Existing verified installations continue to work. For a new installation use Node.js 22+, Git and npm,
-with access to the package registry for build dependencies. Point SC2_MODKIT_SOURCE at a private
-directory with the pinned Git checkouts named ModKit-Blizzard and, for full mode, ModKit.
+For a new installation use Node.js 22+, Git and npm with access to GitHub and the package registry.
+The setup reads the public upstream URLs and exact revisions from `scripts/modkit/pins.json`.
 
 ```powershell
-$env:SC2_MODKIT_SOURCE = 'D:\Private\SC2Inputs'
-npm run modkit:setup -- --terrain-only
+npm run modkit:setup
 ```
 
-For full mode omit the terrain flag only if both pinned sources are available.
-The installer reads local Git objects and verifies revisions, patches and built components.
+For terrain only, add `-- --terrain-only`. To supply local sources, set `SC2_MODKIT_SOURCE`
+to a directory containing pinned Git checkouts named `ModKit-Blizzard` and `ModKit`.
+An explicitly selected local checkout must match its pin. The setup also verifies patches and built components.
 Restart MCP and check modkit.runtime. Never substitute a newer checkout for missing Core.
 
  Reviewed sources are Core `7e3c856ba290b8abde55b1f7e4d93383179e8b9f` (image/model extensions) and Blizzard `d4218ef890064108384e8b871081a02acaa86c87`. Host/SDK platform packages retain Blizzard's declared vendor snapshot ABI; this is not an upgrade of the entire Core platform. Their hashes, revisions and local compatibility patches are recorded in `.modkit-runtime/ModKit-Blizzard/sc2-mcp-runtime.json`.

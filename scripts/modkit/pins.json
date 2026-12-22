@@ -1,4 +1,8 @@
 {
+  "upstream": {
+    "ModKit": "https://github.com/hometlt/ModKit.git",
+    "ModKit-Blizzard": "https://github.com/hometlt/modkit-extensions-blizzard.git"
+  },
   "pins": {
     "blizzard": "d4218ef890064108384e8b871081a02acaa86c87",
     "core": "7e3c856ba290b8abde55b1f7e4d93383179e8b9f"

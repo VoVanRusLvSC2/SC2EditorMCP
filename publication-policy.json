@@ -12,14 +12,14 @@
     {
       "name": "ModKit-Blizzard runtime",
       "version": "d4218ef890064108384e8b871081a02acaa86c87",
-      "origin": "hometlt/ModKit-Blizzard",
+      "origin": "hometlt/modkit-extensions-blizzard",
       "author": "ModKit contributors",
       "license": null
     },
     {
       "name": "ModKit-Blizzard catalog",
       "version": "d4218ef890064108384e8b871081a02acaa86c87",
-      "origin": "hometlt/ModKit-Blizzard",
+      "origin": "hometlt/modkit-extensions-blizzard",
       "author": "ModKit contributors",
       "license": "MIT",
       "encounterFile": "modkit.cjs",
