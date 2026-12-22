@@ -1,3 +1,4 @@
+import { componentHashes } from "../../archive/componentHashes.js";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { implicitSc2CatalogFiles } from "../../core/sc2BuiltinDependencies.js";
@@ -285,14 +286,15 @@ export async function verify(
             ctx.key(restored),
             false,
           );
+          if (!("verification" in imported)) throw Error("WORLD_VISIBILITY_COMPONENTS_CHANGED");
+          const importedHashes = componentHashes(imported.verification.contentSha256);
           if (
-            !("verification" in imported) ||
             !audit.components ||
-            !audit.components.Objects ||
-            Object.keys(imported.verification.contentSha256).length !==
+            !componentHashes(audit.components).get("Objects") ||
+            importedHashes.size !==
               Object.keys(audit.components).length ||
             Object.entries(audit.components).some(
-              ([k, v]) => imported.verification.contentSha256[k] !== v,
+              ([k, v]) => importedHashes.get(k) !== v,
             )
           )
             throw Error("WORLD_VISIBILITY_COMPONENTS_CHANGED");

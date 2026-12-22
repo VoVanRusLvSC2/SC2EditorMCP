@@ -1,3 +1,4 @@
+import { componentHashes } from "../../archive/componentHashes.js";
 import { verifyComponents } from "./planningStages.js";
 import { readFrontage } from "./sceneFrontage.js";
 import { readWorkplaces } from "./workplaceAccess.js";
@@ -140,6 +141,7 @@ async function verifyPackedComponents({
         "t3SyncTextureInfo",
         "Objects",
       ]);
+      const hashes = componentHashes(packed.verification.contentSha256);
       const revalidateArchive = Boolean(architecture);
       await Promise.all(
         [...keys].map(async (file) => {
@@ -151,7 +153,7 @@ async function verifyPackedComponents({
             files.delete(file);
             return;
           }
-          if (revalidateArchive && packed.verification.contentSha256[file] !== digest(bytes))
+          if (revalidateArchive && hashes.get(file) !== digest(bytes))
             throw Error("WORLD_ARCHITECTURE_ARCHIVE_COMPONENT_CHANGED: " + file);
           files.set(file, bytes);
         }),
@@ -160,7 +162,7 @@ async function verifyPackedComponents({
       const savedObjects = new PlacementDocument(files.get("Objects")!.toString("utf8")).list();
       if (stageMarkers) {
         const galaxy = await fs.readFile(path.join(dir, "MapScript.galaxy"));
-        if (packed.verification.contentSha256["MapScript.galaxy"] !== digest(galaxy))
+        if (hashes.get("MapScript.galaxy") !== digest(galaxy))
           throw Error("WORLD_MARKER_SCRIPT_CHANGED");
         verifyCampaignMarkers(stageMarkers.markers, savedObjects, galaxy.toString("utf8"));
       }
