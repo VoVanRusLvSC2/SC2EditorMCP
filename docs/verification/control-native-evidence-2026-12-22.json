@@ -249,5 +249,19 @@
     "modifiedIndexSha256": "d992a77d30fae3027eb24ba26853dced576e6d039aa1ccd4314101cb7d132e38",
     "changedInputResult": "UI_RUNTIME_INPUT_CHANGED",
     "engineValidated": false
+  },
+  "game.attach": {
+    "renderer": "legacy",
+    "outerTimeoutMs": 240000,
+    "launchTimeoutSeconds": 120,
+    "toolkitReply": {
+      "status": "failed",
+      "error": "Hidden game launch failed (7)"
+    },
+    "graphicsLog": "render activation guard unavailable status=80070005",
+    "sourceUnchanged": true,
+    "sourceSha256": "977ebead137c0aaff8f26f3bf09ffc5f7f9be77c7a2e4cc6f99ca12121aef9fd",
+    "sessionConfirmed": false,
+    "cleanupConfirmed": true
   }
 }
