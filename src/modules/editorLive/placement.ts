@@ -937,9 +937,10 @@ export class LivePlacement {
         let changed = false,
           createdKey: string | undefined;
         try {
+          let originals: Array<{ fingerprint: string }> | undefined;
           let item = object;
           if (duplicate) {
-            const originals = await this.captureType(s, before, item.type);
+            originals = await this.captureType(s, before, item.type);
             const opened = await this.select(s, item);
             if (opened) {
               const p = await this.openedProperties(s, opened);
@@ -970,29 +971,22 @@ export class LivePlacement {
             await this.command(s, 31, { field: "selection" });
             // Terrain's owner-data list reindexes rows on insertion. Compare full native
             // properties instead of treating ListView row IDs as persistent map tags.
-            const after = await this.captureType(s, placed, item.type);
-            const counts = new Map<string, number>();
-            for (const o of originals)
-              counts.set(o.fingerprint, (counts.get(o.fingerprint) ?? 0) + 1);
-            const extras: typeof after = [];
-            for (const o of after) {
-              const left = counts.get(o.fingerprint) ?? 0;
-              if (left) counts.set(o.fingerprint, left - 1);
-              else extras.push(o);
-            }
-            if (
-              extras.length !== 1 ||
-              [...counts.values()].some(Boolean) ||
-              originals.some((o) => o.fingerprint === extras[0].fingerprint) ||
-              after.filter((o) => o.fingerprint === extras[0].fingerprint).length !== 1
-            )
-              throw Error("LIVE_PLACEMENT_NEW_INSTANCE_AMBIGUOUS");
-            item = extras[0].object;
+            item = (await this.identifyNewInstance(s, placed, item.type, originals)).object;
             createdKey = item.key;
           }
           changed = true;
           let observed: Scene | undefined;
           const result = await this.position(s, item, input, point, (scene) => { observed = scene; });
+          if (originals && observed) {
+            if (observed.count !== before.count + 1)
+              throw Error("LIVE_PLACEMENT_CREATION_UNCONFIRMED");
+            // Read the copy last so the editor keeps the newly positioned object selected.
+            const ordered = [...observed.objects.filter(o => o.key !== result.objectKey),
+              ...observed.objects.filter(o => o.key === result.objectKey)];
+            const confirmed = await this.identifyNewInstance(s, { ...observed, objects: ordered }, item.type, originals);
+            if (confirmed.object.key !== result.objectKey)
+              throw Error("LIVE_PLACEMENT_NEW_INSTANCE_AMBIGUOUS");
+          }
           const final = await this.guard(s);
           if (chain && observed) {
             // Row keys are valid only while ordering and all unrelated names remain stable.

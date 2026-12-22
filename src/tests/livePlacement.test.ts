@@ -51,6 +51,7 @@ async function fixture(t: test.TestContext) {
     nativeOwner: 1,
     nativeSnap: false,
     collateralDelete: false,
+    collateralMove: false,
     calls: [] as number[],
     countReads: 0,
   };
@@ -174,6 +175,7 @@ async function fixture(t: test.TestContext) {
         }
         if (op === 36) {
           const changed = item();
+          if (state.collateralMove) state.objects.find(o => o !== changed)!.x += 1;
           changed.x = Number(a.unit) + (state.nativeSnap ? 0.5 : 0);
           changed.y = Number(a.field) + (state.nativeSnap ? 0.5 : 0);
           if (a.value) changed.name = a.value === "\u001f" ? "" : a.value;
@@ -442,17 +444,18 @@ test("large-layer deletion refuses before reading properties or clearing any obj
 });
 test("duplicate creates exactly one native instance, verifies position and preserves the same archive", async (t) => {
   const f = await fixture(t);
-  const result = await f.placement.duplicate(f.write);
+  const result = await f.placement.duplicate({ ...f.write, name: "A lamp" });
   assert.equal(result.status, "applied");
   assert.equal(result.copiesCreated, 0);
   assert.equal(result.reopensMap, false);
   assert.equal(f.state.objects.length, 2);
-  assert.equal(f.state.objects[0].name, "Original");
-  assert.deepEqual(f.state.objects[1], {
-    row: 1,
-    key: "101",
+  assert.equal(f.state.objects[1].name, "Original");
+  assert.equal(f.state.selected, f.state.objects[0].key);
+  assert.deepEqual(f.state.objects[0], {
+    row: 0,
+    key: "100",
     type: "Lamp",
-    name: "Z lamp",
+    name: "A lamp",
     x: 12,
     y: 4,
   });
@@ -460,6 +463,16 @@ test("duplicate creates exactly one native instance, verifies position and prese
   assert.deepEqual(await fs.readdir(f.root), ["Current.SC2Map"]);
   assert.equal(f.state.window.enabled, true);
   await assert.rejects(f.placement.duplicate(f.write), /EXPIRED_OR_CONSUMED/);
+});
+test("duplicate reports a partial write when moving the copy changes the original", async (t) => {
+  const f = await fixture(t);
+  f.state.collateralMove = true;
+  const result = await f.placement.duplicate(f.write);
+  assert.equal(result.status, "partial");
+  assert.equal(result.retryMutation, false);
+  assert.equal(f.state.objects.length, 2);
+  assert.equal(f.state.objects.find(o => o.name === "Original")?.x, 3);
+  assert.equal(f.state.calls.filter(op => op === 36).length, 1);
 });
 test("stale scene and archive guards refuse before native Copy or placement", async (t) => {
   const f = await fixture(t);
