@@ -677,7 +677,9 @@ export class LiveTerrain {
         for (let i = 0; i < 100; i++) {
           const current = await currentOwner();
           if (!current) throw Error("LIVE_HEIGHTFIELD_WINDOW_CHANGED_AFTER_SUBMIT");
-          if (current.enabled)
+          if (current.enabled) {
+            if ((await liveFileDigest(target.archive)) !== before.sha256)
+              throw Error("LIVE_TERRAIN_ARCHIVE_CHANGED_AFTER_SUBMIT");
             return {
               status: "submitted",
               entireMap: true,
@@ -691,6 +693,7 @@ export class LiveTerrain {
               terrainReadbackVerified: false,
               retryMutation: false,
             };
+          }
           await this.pause(100);
         }
         throw Error("LIVE_HEIGHTFIELD_COMPLETION_UNKNOWN");

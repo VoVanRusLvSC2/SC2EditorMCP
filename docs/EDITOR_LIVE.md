@@ -625,6 +625,12 @@ or manually changed dialogs are left alone. The dialog acknowledgement does not
 independently verify the resulting terrain, rendering or pathing. Save separately
 when requested. This does not implement a regional brush.
 
+On the tested Editor 98745 adapter the whole-map request stopped with
+`LIVE_TERRAIN_BUILD_OPERATION_UNSUPPORTED`. Regional brush checks on that
+build cover different operations. With Editor 97563 the QA copy opened, but
+the adapter failed during document status before the whole-map command could
+be submitted. Neither run established a uniform height across a saved map.
+
 ## Rename an existing GUI item
 
 `live.trigger.tree` pages the current Trigger Editor tree, returning at most

@@ -942,7 +942,7 @@ test("a terrain receipt for a different point is uncertain even if the Editor is
   assert.equal(submissions, 1);
 });
 
-for (const swap of ["before", "after", "never"]) {
+for (const swap of ["before", "after", "external-save", "never"]) {
   test("heightfield dialog checks document ownership, replacement " + swap, async (t) => {
     const f = await fixture(t);
     f.state.window.title = f.state.window.title.replace("*]", "]");
@@ -969,12 +969,14 @@ for (const swap of ["before", "after", "never"]) {
         assert.equal(args?.value, "clearUndo");
         submissions++;
         if (swap === "after") changeDocument();
+        if (swap === "external-save") await fs.writeFile(path.join(f.root, "Current.SC2Map"), "external revision");
         return { submitted: true };
       },
     }, undefined, async () => {});
     t.after(() => terrain.close());
     const result = await terrain.flatten({ ...f.target, entireMap: true, clearUndo: true, height: 8 });
-    assert.equal(result.status, swap === "before" ? "stopped" : swap === "after" ? "unknown" : "submitted");
+    assert.equal(result.status, swap === "before" ? "stopped" : swap === "never" ? "submitted" : "unknown");
+    if (swap === "external-save") assert.ok("error" in result && result.error?.includes("ARCHIVE_CHANGED_AFTER_SUBMIT"));
     assert.equal(submissions, swap === "before" ? 0 : 1);
     assert.equal(result.retryMutation, false);
     assert.equal(result.saved, false);
