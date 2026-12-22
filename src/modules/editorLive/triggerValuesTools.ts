@@ -20,6 +20,11 @@ import {
   triggerSetGameLinkSchema,
 } from "./triggers.js";
 import { result } from "./toolResult.js";
+function parameterEditResult(receipt: { parameterVerified: boolean }) {
+  const response = result(receipt);
+  return receipt.parameterVerified ? response : { ...response, isError: true };
+}
+
 export function registerTriggerValuesTools(server: McpServer, live: EditorLiveWorkspace) {
   server.registerTool(
     "live.trigger.details",
@@ -59,7 +64,7 @@ export function registerTriggerValuesTools(server: McpServer, live: EditorLiveWo
         "Set one existing literal Real parameter of an action, event or condition in the open Trigger Editor. Use live.trigger.details then live.trigger.parameters to obtain 1-based itemIndex/parameterIndex and detailFingerprint/parameterFingerprint; provide both as expectedDetailHash/expectedParameterHash. Requires an existing literal Real in its original Value dialog, including Any Compare when the selected type is Real. Accepts -3600–3600 with up to four decimal places. groupPath and parameterPath reach nested branches and existing expression leaves. Replacing expressions, variable references, Integer and other types refuses. Verifies the chosen value and other visible GUI nodes, not compilation or gameplay. No save, copy or reopen; uncertain commits are never replayed.",
       inputSchema: triggerSetRealSchema,
     },
-    async (a) => result(await live.triggers.setReal(a)),
+    async (a) => parameterEditResult(await live.triggers.setReal(a)),
   );
   server.registerTool(
     "live.trigger.set_integer",
@@ -68,7 +73,7 @@ export function registerTriggerValuesTools(server: McpServer, live: EditorLiveWo
         "Set one existing literal Integer parameter of an action, event or condition in the open Trigger Editor. Use live.trigger.details and live.trigger.parameters for itemIndex, parameterIndex and their expected fingerprints. Requires a signed 32-bit integer in its original Value dialog, including Any Compare when the selected type is Integer. groupPath and parameterPath reach nested branches and existing expression leaves. Real values and replacing expressions or variable references refuse. The visible GUI trees are checked after submission. No save, copy or reopen; uncertain commits are never replayed.",
       inputSchema: triggerSetIntegerSchema,
     },
-    async (a) => result(await live.triggers.setInteger(a)),
+    async (a) => parameterEditResult(await live.triggers.setInteger(a)),
   );
   server.registerTool(
     "live.trigger.set_unit",
@@ -77,7 +82,7 @@ export function registerTriggerValuesTools(server: McpServer, live: EditorLiveWo
         "Set one existing literal Unit Type parameter in an action, event or condition through the original Game Link - Unit dialog. Use live.trigger.details then live.trigger.parameters for itemIndex, parameterIndex and their expected fingerprints. unitName is the exact display name in the Editor's current Unit Type list; missing or duplicate names refuse, and this does not verify a catalog ID. groupPath and parameterPath can select nested literal leaves; replacing variables/expressions and other dialog types refuses. Verifies the visible GUI tree only; no save, copy or reopen. Uncertain commits are never replayed.",
       inputSchema: triggerSetUnitSchema,
     },
-    async (a) => result(await live.triggers.setUnit(a)),
+    async (a) => parameterEditResult(await live.triggers.setUnit(a)),
   );
   server.registerTool(
     "live.trigger.set_placed_unit",
@@ -86,7 +91,7 @@ export function registerTriggerValuesTools(server: McpServer, live: EditorLiveWo
         "Set a Unit argument to an existing placed unit in the current open map. Use live.trigger.details and live.trigger.parameters for indexes and their fingerprints. Supply the original unitType, numeric owner, and x/y at the precision displayed in the original Unit Value list. Pass the exact placedName for a named unit. The original picker confirms a unique placement row before committing and the Trigger tree confirms the resulting argument.",
       inputSchema: triggerSetPlacedUnitSchema,
     },
-    async (a) => result(await live.triggers.setPlacedUnit(a)),
+    async (a) => parameterEditResult(await live.triggers.setPlacedUnit(a)),
   );
   server.registerTool(
     "live.trigger.set_point",
@@ -95,7 +100,7 @@ export function registerTriggerValuesTools(server: McpServer, live: EditorLiveWo
         "Set one existing literal Point parameter in an action, event or condition to an existing uniquely named map point through the original Point dialog. Use live.trigger.details and live.trigger.parameters for itemIndex, parameterIndex and their expected fingerprints. pointName must exactly match one listed point; missing or duplicate names refuse. This does not create a point or accept arbitrary coordinates. groupPath and parameterPath can select nested literal leaves; replacing variables/expressions and other dialogs refuses. Verifies visible GUI readback; no save, copy or reopen. Uncertain commits are never replayed.",
       inputSchema: triggerSetPointSchema,
     },
-    async (a) => result(await live.triggers.setPoint(a)),
+    async (a) => parameterEditResult(await live.triggers.setPoint(a)),
   );
   server.registerTool(
     "live.trigger.set_region",
@@ -104,7 +109,7 @@ export function registerTriggerValuesTools(server: McpServer, live: EditorLiveWo
         "Set a Region parameter to an existing named map region in the original Trigger Editor. Use live.trigger.details and live.trigger.parameters for indexes and their fingerprints. regionName must exactly match a unique native map region. The original Entire Map and Triggering Region defaults can switch to a literal region. Nested groupPath and parameterPath are supported. The operation changes the trigger argument and verifies GUI readback.",
       inputSchema: triggerSetRegionSchema,
     },
-    async (a) => result(await live.triggers.setRegion(a)),
+    async (a) => parameterEditResult(await live.triggers.setRegion(a)),
   );
   server.registerTool(
     "live.trigger.set_trigger",
@@ -113,7 +118,7 @@ export function registerTriggerValuesTools(server: McpServer, live: EditorLiveWo
         "Set a Trigger argument such as Run Trigger to an existing trigger selected by its exact unique native display name. Use live.trigger.details and live.trigger.parameters for indexes and their fingerprints. Nested groupPath and parameterPath are supported. The operation changes and verifies the argument in the current open map.",
       inputSchema: triggerSetTriggerSchema,
     },
-    async (a) => result(await live.triggers.setTrigger(a)),
+    async (a) => parameterEditResult(await live.triggers.setTrigger(a)),
   );
   server.registerTool(
     "live.trigger.set_camera",
@@ -122,7 +127,7 @@ export function registerTriggerValuesTools(server: McpServer, live: EditorLiveWo
         "Set a Camera Object argument to an existing uniquely named map camera through the original Trigger Editor dialog. Use live.trigger.details and live.trigger.parameters for indexes and their fingerprints. The original Default Game Camera can switch to a literal camera. The operation changes and verifies the trigger argument in the current open map.",
       inputSchema: triggerSetCameraSchema,
     },
-    async (a) => result(await live.triggers.setCamera(a)),
+    async (a) => parameterEditResult(await live.triggers.setCamera(a)),
   );
   server.registerTool(
     "live.trigger.set_game_link",
@@ -131,7 +136,7 @@ export function registerTriggerValuesTools(server: McpServer, live: EditorLiveWo
         "Set an existing literal argument that uses the original Game Link list in the current Trigger Editor. Use live.trigger.details and live.trigger.parameters for indexes and fingerprints. Pass the exact native domain label and a unique native gameLinkName. Nested groupPath and parameterPath are supported. The original picker verifies its domain, literal source, selected name and GUI readback. Missing, ambiguous or mismatched values stop before committing. The edit stays in the open Trigger document and leaves Data files intact.",
       inputSchema: triggerSetGameLinkSchema,
     },
-    async (a) => result(await live.triggers.setGameLink(a)),
+    async (a) => parameterEditResult(await live.triggers.setGameLink(a)),
   );
   server.registerTool(
     "live.trigger.set_wait",

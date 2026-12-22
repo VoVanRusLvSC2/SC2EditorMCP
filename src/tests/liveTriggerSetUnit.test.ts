@@ -7,6 +7,10 @@ import { Workspace } from "../core/workspace.js";
 import { LiveTriggers } from "../modules/editorLive/triggers.js";
 import type { MemoryDesktop } from "../modules/editorLive/memoryDesktop.js";
 
+import type { McpServer } from "@modelcontextprotocol/server";
+import type { EditorLiveWorkspace } from "../modules/editorLive/workspace.js";
+import { registerTriggerValuesTools } from "../modules/editorLive/triggerValuesTools.js";
+
 async function fixture(t: test.TestContext, ambiguous = false, kind: "unit" | "point" | "Effect" = "unit") {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "sc2-live-unit-param-")),
     archive = path.join(root, "Current.SC2Map");
@@ -155,5 +159,26 @@ test("an Effect literal is verified while a mismatched Game Link domain is refus
   const applied = await f.live.setGameLink({ ...f.target, domain: "Effect", gameLinkName: "Acid Spines" });
   assert.equal(applied.status, "applied");
   assert.equal(applied.parameterVerified, true);
+  assert.deepEqual(f.counts(), { commits: 1, cancellations: 1 });
+});
+
+test("the public Game Link tool marks a stopped edit as an MCP error and preserves its receipt", async (t) => {
+  const f = await fixture(t, false, "Effect");
+  type Args = Parameters<LiveTriggers["setGameLink"]>[0];
+  type Handler = (args: Args) => Promise<{ isError?: boolean; content: { text: string }[] }>;
+  const handlers = new Map<string, Handler>();
+  const server = { registerTool(name: string, _schema: unknown, handler: Handler) {
+    handlers.set(name, handler);
+  } } as unknown as McpServer;
+  registerTriggerValuesTools(server, { triggers: f.live } as EditorLiveWorkspace);
+  const call = handlers.get("live.trigger.set_game_link");
+  assert.ok(call);
+  const refused = await call({ ...f.target, domain: "Behavior", gameLinkName: "Acid Spines" });
+  assert.equal(refused.isError, true);
+  assert.equal(JSON.parse(refused.content[0].text).status, "stopped");
+  assert.deepEqual(f.counts(), { commits: 0, cancellations: 1 });
+  const applied = await call({ ...f.target, domain: "Effect", gameLinkName: "Acid Spines" });
+  assert.ok(!applied.isError);
+  assert.equal(JSON.parse(applied.content[0].text).parameterVerified, true);
   assert.deepEqual(f.counts(), { commits: 1, cancellations: 1 });
 });
