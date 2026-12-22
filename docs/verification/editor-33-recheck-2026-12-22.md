@@ -29,7 +29,7 @@ The pending list recorded at 11:04:02 UTC on December 22 contained four Data com
 | `live.trigger.append_condition` | 2 | MCP error, needs_parameters | Parameters still required |
 | `live.trigger.gather_workers` | 1 | applied | Returned a result |
 | `live.trigger.localized_text_key` | 1 | read response | Returned a result |
-| `live.trigger.move_recover` | 1 | MCP error | Only refusal |
+| `live.trigger.move_recover` | 2 | MCP error, applied | [Finished the pending native transfer and checked the complete action order](editor-trigger-move-recovery-2026-12-22.json) |
 | `live.trigger.set_camera` | 1 | applied | Returned a result |
 | `live.trigger.set_game_link` | 1 | stopped | Only refusal |
 | `live.trigger.set_placed_unit` | 1 | applied | Returned a result |

@@ -1,0 +1,13 @@
+{
+  "command": "live.trigger.move_recover",
+  "editorBuild": 98745,
+  "trigger": "Relay Income/ECONOMY/MineralIncomePlayer1",
+  "actionsCompared": 10,
+  "recoveryStatus": "applied",
+  "clipboardRestored": true,
+  "nativeTreeVerified": true,
+  "beginCalls": 1,
+  "archiveSha256": "24bb44d6cfb31d4564d2c65970f4f2621bcfa8f80b84de26e4847968430d1591",
+  "archiveUnchanged": true,
+  "recordsSha256": "b65fee95f2b74c4346850ded527cf630d568ad7b2f8e5e8ee858622d37c06f34"
+}
