@@ -13,12 +13,12 @@
       "added": [],
       "changedRemaining": [],
       "remaining": {
-        "3": "<ObjectPoint Color=\"0,0,0,0\" Id=\"3\" Name=\"Cache\" Position=\"28,48,0\" Scale=\"1,1,1\" Type=\"Normal\"></ObjectPoint>",
-        "2": "<ObjectPoint Color=\"0,0,0,0\" Id=\"2\" Name=\"Relay\" Position=\"54,79,0\" Scale=\"1,1,1\" Type=\"Normal\"></ObjectPoint>",
         "1": "<ObjectPoint Color=\"0,0,0,0\" Id=\"1\" Name=\"Camp\" Position=\"54,17,0\" Scale=\"1,1,1\" Type=\"Normal\"></ObjectPoint>",
+        "2": "<ObjectPoint Color=\"0,0,0,0\" Id=\"2\" Name=\"Relay\" Position=\"54,79,0\" Scale=\"1,1,1\" Type=\"Normal\"></ObjectPoint>",
+        "3": "<ObjectPoint Color=\"0,0,0,0\" Id=\"3\" Name=\"Cache\" Position=\"28,48,0\" Scale=\"1,1,1\" Type=\"Normal\"></ObjectPoint>",
         "4": "<ObjectPoint Color=\"0,0,0,0\" Id=\"4\" Name=\"Relay_Navigation\" Position=\"38,40,0\" Scale=\"1,1,1\" Type=\"Normal\"></ObjectPoint>",
-        "6": "<ObjectUnit Id=\"6\" Player=\"1\" Position=\"40,40,0\" Scale=\"1,1,1\" UnitType=\"Marine\"></ObjectUnit>",
-        "5": "<ObjectUnit Id=\"5\" Player=\"1\" Position=\"39,40,0\" Scale=\"1,1,1\" UnitType=\"Marine\"></ObjectUnit>"
+        "5": "<ObjectUnit Id=\"5\" Player=\"1\" Position=\"39,40,0\" Scale=\"1,1,1\" UnitType=\"Marine\"></ObjectUnit>",
+        "6": "<ObjectUnit Id=\"6\" Player=\"1\" Position=\"40,40,0\" Scale=\"1,1,1\" UnitType=\"Marine\"></ObjectUnit>"
       },
       "differentComponents": [
         "documentheader",
@@ -91,7 +91,16 @@
     "status": "painted",
     "component": "t3TextureMasks",
     "beforeMaskSha256": "f4786c8007103a1c77576fbf778ad49f250b59662f2164a42e79334d63408847",
-    "afterMaskSha256": "f4786c8007103a1c77576fbf778ad49f250b59662f2164a42e79334d63408847"
+    "afterMaskSha256": "f4786c8007103a1c77576fbf778ad49f250b59662f2164a42e79334d63408847",
+    "secondControl": {
+      "textureSet": "1 - Agria",
+      "texture": "Agria Rock",
+      "slot": 2,
+      "x": 38,
+      "y": 40,
+      "beforeMaskSha256": "3d47495bee4ea48b677904bebe82d2bd6689e0441f37543e89d3c7be91a7d487",
+      "afterMaskSha256": "b0966839e8f359c38cd424cca1ea72dffe7f86811d6c60027cf6a0cec132e91b"
+    }
   },
   "live.terrain.paint_batch": {
     "textureSet": "1 - Agria",

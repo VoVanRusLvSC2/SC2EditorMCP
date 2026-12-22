@@ -262,7 +262,7 @@
 "live.terrain.flatten_all";"Проверен только отказ";"e5fc0fa8b516dcba38fdfa38d20141989caa2fde943981008b58e7f159d73562"
 "live.terrain.inspect";"Отдельный вызов · см. детали";"8a54574e48e160f4666ab8fa27290fe24411947c3b94014a8922c750f58d1d82"
 "live.terrain.lower";"Отдельный вызов · см. детали";"8a54574e48e160f4666ab8fa27290fe24411947c3b94014a8922c750f58d1d82"
-"live.terrain.paint_at";"Частично · кисть подтверждена, маска после сохранения совпала";"672d1e5072357f6727670eaf8b987470dce57af93c5899c7c989748ca383d811"
+"live.terrain.paint_at";"Подтверждён сценарий Editor";"672d1e5072357f6727670eaf8b987470dce57af93c5899c7c989748ca383d811"
 "live.terrain.paint_batch";"Подтверждён сценарий Editor";"672d1e5072357f6727670eaf8b987470dce57af93c5899c7c989748ca383d811"
 "live.terrain.pathing_at";"Отдельный вызов · см. детали";"672d1e5072357f6727670eaf8b987470dce57af93c5899c7c989748ca383d811"
 "live.terrain.pathing_batch";"Отдельный вызов · см. детали";"672d1e5072357f6727670eaf8b987470dce57af93c5899c7c989748ca383d811"
