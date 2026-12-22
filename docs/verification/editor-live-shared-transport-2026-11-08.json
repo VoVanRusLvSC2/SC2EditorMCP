@@ -50,18 +50,18 @@
       "workingCopiesCreated": 0
     },
     "physicalRoot": {
-      "temporaryDirectory": "C:\\Users\\Vladimir\\.sc2mcp\\transfer\\",
-      "componentDirectory": "C:\\Users\\Vladimir\\.sc2mcp\\transfer\\SC2EditorToolkit-live-components",
-      "canonical": "C:\\Users\\Vladimir\\.sc2mcp\\transfer\\SC2EditorToolkit-live-components"
+      "temporaryDirectory": "%USERPROFILE%\\.sc2mcp\\transfer\\",
+      "componentDirectory": "%USERPROFILE%\\.sc2mcp\\transfer\\SC2EditorToolkit-live-components",
+      "canonical": "%USERPROFILE%\\.sc2mcp\\transfer\\SC2EditorToolkit-live-components"
     },
     "observedAppDataRedirection": [
       {
-        "requested": "C:/Users/Vladimir/AppData/Local/SC2EditorToolkit-live-components",
-        "actual": "C:\\Users\\Vladimir\\AppData\\Local\\Packages\\OpenAI.Codex_2p2nqsd0c76g0\\LocalCache\\Local\\SC2EditorToolkit-live-components"
+        "requested": "%LOCALAPPDATA%/SC2EditorToolkit-live-components",
+        "actual": "%LOCALAPPDATA%\\Packages\\OpenAI.Codex_2p2nqsd0c76g0\\LocalCache\\Local\\SC2EditorToolkit-live-components"
       },
       {
-        "requested": "C:/Users/Vladimir/AppData/LocalLow/SC2EditorToolkit-live-components",
-        "actual": "C:\\Users\\Vladimir\\AppData\\Local\\Packages\\OpenAI.Codex_2p2nqsd0c76g0\\LocalCache\\LocalLow\\SC2EditorToolkit-live-components"
+        "requested": "%USERPROFILE%/AppData/LocalLow/SC2EditorToolkit-live-components",
+        "actual": "%LOCALAPPDATA%\\Packages\\OpenAI.Codex_2p2nqsd0c76g0\\LocalCache\\LocalLow\\SC2EditorToolkit-live-components"
       }
     ],
     "ownedFixtureProcessId": 25832,

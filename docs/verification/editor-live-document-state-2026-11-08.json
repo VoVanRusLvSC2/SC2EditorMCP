@@ -41,7 +41,7 @@
     "guiReexport": {
       "status": "verified",
       "nativeLibraryVerified": true,
-      "file": "C:\\Users\\Vladimir\\.sc2mcp\\transfer\\SC2EditorToolkit-live-components\\f94e8986-3252-4a81-b150-d4f6aa669d30.SC2Lib",
+      "file": "%USERPROFILE%\\.sc2mcp\\transfer\\SC2EditorToolkit-live-components\\f94e8986-3252-4a81-b150-d4f6aa669d30.SC2Lib",
       "name": "Related Save probe",
       "nativeCompileVerified": false,
       "mapMutation": false,

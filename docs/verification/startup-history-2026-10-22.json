@@ -361,7 +361,7 @@
     }
   },
   "frozenRunner": {
-    "candidate": "C:\\Users\\Vladimir\\AppData\\Local\\SC2EditorToolkit\\Candidates\\StartupHistory-20261022-52bc2c11-620d-493b-854e-cfc40e5190a7",
+    "candidate": "%LOCALAPPDATA%\\SC2EditorToolkit\\Candidates\\StartupHistory-20261022-52bc2c11-620d-493b-854e-cfc40e5190a7",
     "published": false,
     "assembly": "Existing public package resources plus complete freshly compiled runtime, current documentation and skills; local test candidate, not published",
     "sourceStableDuringBuild": true,

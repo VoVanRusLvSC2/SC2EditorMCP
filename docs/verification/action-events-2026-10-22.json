@@ -79,7 +79,7 @@
           "observationPages": 15,
           "dropped": false,
           "receipt": {
-            "file": "C:\\Users\\Vladimir\\AppData\\Local\\SC2EditorToolkit\\NativeGameEvidence\\f1b93b4e-18b2-42c2-8f2e-13a4778f6939\\action-356de1ba-157f-44b5-8176-0195c8d60167\\result.json",
+            "file": "%LOCALAPPDATA%\\SC2EditorToolkit\\NativeGameEvidence\\f1b93b4e-18b2-42c2-8f2e-13a4778f6939\\action-356de1ba-157f-44b5-8176-0195c8d60167\\result.json",
             "sha256": "ced07e2ca4e26abaf548efa27cbf1eca50317d06291f82db6c2eee332ee43f4d"
           }
         },
@@ -125,7 +125,7 @@
           "observationPages": 13,
           "dropped": false,
           "receipt": {
-            "file": "C:\\Users\\Vladimir\\AppData\\Local\\SC2EditorToolkit\\NativeGameEvidence\\f1b93b4e-18b2-42c2-8f2e-13a4778f6939\\action-e2388fdd-2df3-4fdc-8345-0af15b40958c\\result.json",
+            "file": "%LOCALAPPDATA%\\SC2EditorToolkit\\NativeGameEvidence\\f1b93b4e-18b2-42c2-8f2e-13a4778f6939\\action-e2388fdd-2df3-4fdc-8345-0af15b40958c\\result.json",
             "sha256": "b8eb077605983f8181c8c775ba3f0c3d77f7a2355897fb6c408d0b59ac3a077d"
           }
         },
@@ -171,7 +171,7 @@
           "observationPages": 14,
           "dropped": false,
           "receipt": {
-            "file": "C:\\Users\\Vladimir\\AppData\\Local\\SC2EditorToolkit\\NativeGameEvidence\\f1b93b4e-18b2-42c2-8f2e-13a4778f6939\\action-a06044c8-eb92-4e30-823a-e6dd9eac7ff6\\result.json",
+            "file": "%LOCALAPPDATA%\\SC2EditorToolkit\\NativeGameEvidence\\f1b93b4e-18b2-42c2-8f2e-13a4778f6939\\action-a06044c8-eb92-4e30-823a-e6dd9eac7ff6\\result.json",
             "sha256": "ddc0851f5deae454426e4cb9ea15047d0fa26576d8327703a16b1a3f1a51d4bd"
           }
         }
@@ -338,7 +338,7 @@
           "observationPages": 13,
           "dropped": false,
           "receipt": {
-            "file": "C:\\Users\\Vladimir\\AppData\\Local\\SC2EditorToolkit\\NativeGameEvidence\\f1b93b4e-18b2-42c2-8f2e-13a4778f6939\\action-93f64d83-c0f1-459d-857b-481e2c289d24\\result.json",
+            "file": "%LOCALAPPDATA%\\SC2EditorToolkit\\NativeGameEvidence\\f1b93b4e-18b2-42c2-8f2e-13a4778f6939\\action-93f64d83-c0f1-459d-857b-481e2c289d24\\result.json",
             "sha256": "216e60f9d95331e6e81cba3e1b099b6299edb1cf275be31fe3e7812945c85497"
           }
         },
@@ -384,7 +384,7 @@
           "observationPages": 13,
           "dropped": false,
           "receipt": {
-            "file": "C:\\Users\\Vladimir\\AppData\\Local\\SC2EditorToolkit\\NativeGameEvidence\\f1b93b4e-18b2-42c2-8f2e-13a4778f6939\\action-74c65308-208c-4161-820d-5bd552dbc2f5\\result.json",
+            "file": "%LOCALAPPDATA%\\SC2EditorToolkit\\NativeGameEvidence\\f1b93b4e-18b2-42c2-8f2e-13a4778f6939\\action-74c65308-208c-4161-820d-5bd552dbc2f5\\result.json",
             "sha256": "246aac01037bf118dc75b8ff174f51e8342063a0b08e7713cea8654b60c8e48a"
           }
         },
@@ -430,7 +430,7 @@
           "observationPages": 13,
           "dropped": false,
           "receipt": {
-            "file": "C:\\Users\\Vladimir\\AppData\\Local\\SC2EditorToolkit\\NativeGameEvidence\\f1b93b4e-18b2-42c2-8f2e-13a4778f6939\\action-43c990ff-0357-4599-9878-cec32a9f4992\\result.json",
+            "file": "%LOCALAPPDATA%\\SC2EditorToolkit\\NativeGameEvidence\\f1b93b4e-18b2-42c2-8f2e-13a4778f6939\\action-43c990ff-0357-4599-9878-cec32a9f4992\\result.json",
             "sha256": "52718fb1874c4b2fed2638cf2bfd490f3f0850f92987a7598ace2934ed6ff7ad"
           }
         }
@@ -585,7 +585,7 @@
     "build": "Build and release build passed"
   },
   "frozenRunner": {
-    "candidate": "C:\\Users\\Vladimir\\AppData\\Local\\SC2EditorToolkit\\Candidates\\ActionEvents-20261022-92c2e72d-9252-4fcc-9151-9cc5d5eb5dfa",
+    "candidate": "%LOCALAPPDATA%\\SC2EditorToolkit\\Candidates\\ActionEvents-20261022-92c2e72d-9252-4fcc-9151-9cc5d5eb5dfa",
     "published": false,
     "compiledFiles": 353,
     "sourceStableDuringBuild": true,

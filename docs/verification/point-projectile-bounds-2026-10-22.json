@@ -408,7 +408,7 @@
     "concurrency": 4
   },
   "frozenRunner": {
-    "candidate": "C:\\Users\\Vladimir\\AppData\\Local\\SC2EditorToolkit\\Candidates\\PointProjectile-20261022-11ec9b64-b762-48bd-9f9d-f66987424d56",
+    "candidate": "%LOCALAPPDATA%\\SC2EditorToolkit\\Candidates\\PointProjectile-20261022-11ec9b64-b762-48bd-9f9d-f66987424d56",
     "assembly": "Existing public package resources plus complete fresh release compilation and current maintained docs/skills",
     "published": false,
     "sourceStableDuringBuild": true,

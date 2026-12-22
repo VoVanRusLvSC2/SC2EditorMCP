@@ -133,25 +133,25 @@
       "id": "startup_history",
       "file": "docs/verification/startup-history-2026-10-22.json",
       "role": "scoped",
-      "sha256": "9e4f16d2cc17cd9252a2c9bb1db6076b79263fcdd71a45decc8c9c90e8d62c24"
+      "sha256": "9012ff224c05d9e695dde913827b061d2916126bbad4b85942d729ede65a735d"
     },
     {
       "id": "point_projectile_bounds",
       "file": "docs/verification/point-projectile-bounds-2026-10-22.json",
       "role": "scoped",
-      "sha256": "c63eb1139425e6822b0c4b292f4abbbdc092a023f6b8c3fcb86f278455ab71c1"
+      "sha256": "94cd76efc7c9919ddbae7e6eddc7cb8c2d05edefca6017203c0c34e2794c6e53"
     },
     {
       "id": "native_charges_range",
       "file": "docs/verification/native-charges-range-2026-10-22.json",
       "role": "scoped",
-      "sha256": "decb75ff666ac164e842475a94e0a6e0b266e94f7a2113171afa392ab0ab2f80"
+      "sha256": "713f5d02ea51b9e831a707e22fc556e353de0bbda51f744a54b160ec219ee41b"
     },
     {
       "id": "action_events",
       "file": "docs/verification/action-events-2026-10-22.json",
       "role": "scoped",
-      "sha256": "b9b89f822954b858c7989a3aab4413f6995174c034cb136b972cbc611b46f765"
+      "sha256": "8a9fbebf0b66780218f21b2956ecd30856da064ec686ad8d7ce1ae76071a8031"
     },
     {
       "id": "native_learn_xp",
@@ -169,19 +169,19 @@
       "id": "reusable_action_checks",
       "file": "docs/verification/reusable-action-checks-2026-10-23.json",
       "role": "scoped",
-      "sha256": "3f3b7d4bcac2cfc68a620b258bfde5e733155c2354c2792b1fa81d9769518659"
+      "sha256": "445bba242fa86f890ef3f405bca7761729c82e6f224e4d56b79504d757f19f07"
     },
     {
       "id": "registration_discovery",
       "file": "docs/verification/registration-discovery-2026-10-23.json",
       "role": "scoped",
-      "sha256": "62dcd0b4f41f644e52cb0f6435b873026890c9cf80e94312fc2d4da3c956bec6"
+      "sha256": "7b2d6c4d12ed714bf4949264884b4cc3c28d17abfae7935012fd60ba041bdc31"
     },
     {
       "id": "inline_library_runtime",
       "file": "docs/verification/inline-library-runtime-2026-10-23.json",
       "role": "scoped",
-      "sha256": "394b15476976ffb5d396b2615fa9b8ae719f12be49134ed320bee09ea8da15fd"
+      "sha256": "e203d258e5ab120054b22ebf4323812c5f8f82ca136686d9b4d47f2c77d1ae5d"
     },
     {
       "id": "native_gui_references",

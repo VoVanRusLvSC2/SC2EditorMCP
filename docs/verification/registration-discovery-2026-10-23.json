@@ -209,7 +209,7 @@
   "offlineEmitterProbe": {
     "component": "work/gui-acceptance-20261023/RuntimeRegistration/Triggers",
     "xmlSha256": "d954b3660d3351ebf415b4aabec6d1e719a9e791aedd05eba5ca9fa3cee74072",
-    "previousCandidate": "C:\\Users\\Vladimir\\AppData\\Local\\SC2EditorToolkit\\Candidates\\ActionChecks-20261023-b2acb27a-7a13-4a77-9451-dfe283fc8dce",
+    "previousCandidate": "%LOCALAPPDATA%\\SC2EditorToolkit\\Candidates\\ActionChecks-20261023-b2acb27a-7a13-4a77-9451-dfe283fc8dce",
     "previous": {
       "status": "unsupported",
       "reason": "GUI_RUNTIME_MAP_ROOT_ONLY"

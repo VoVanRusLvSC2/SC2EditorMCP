@@ -682,7 +682,7 @@
   "candidate": {
     "file": "work/launch-diagnostics-20261022/library-runtime-candidate.json",
     "sha256": "979b4eabe3fb30581227aa6a3178b6e2c6f1d44543fa1b79bde9f8ed8561b953",
-    "directory": "C:\\Users\\Vladimir\\AppData\\Local\\SC2EditorToolkit\\Candidates\\LibraryRuntime-20261023-f6ac7712-109b-4496-95db-7ae9241b97db",
+    "directory": "%LOCALAPPDATA%\\SC2EditorToolkit\\Candidates\\LibraryRuntime-20261023-f6ac7712-109b-4496-95db-7ae9241b97db",
     "compiledFiles": 358,
     "sourceSnapshotFiles": 367,
     "sourceSnapshotSha256": "d1a9924bf67db90764bd16026f06dcd3c76594217cd125c3988d37041b2a7155",

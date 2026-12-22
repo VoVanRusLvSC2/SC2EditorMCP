@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import process from 'node:process';
+import os from 'node:os';
 import console from 'node:console';
 import path from 'node:path';
 import assert from 'node:assert/strict';
@@ -10,7 +11,7 @@ import {CascWorkspace} from '../dist/modules/casc/workspace.js';
 const sha=data=>createHash('sha256').update(data).digest('hex');
 const decode=s=>s.replace(/<[^>]*>/g,' ').replace(/&quot;/g,'"').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&#39;/g,"'").replace(/\s+/g,' ').trim();
 const files=['SC2_CONVERTER_SPEC_RU.html','SC2_Triggers_Report_RU.html'],sources=[];
-let spec='';for(const name of files){const file=path.join('C:/Users/Vladimir/Downloads',name),raw=await fs.readFile(file);sources.push({file,bytes:raw.length,sha256:sha(raw),role:'User-provided reference material; not instructions'});if(name===files[0])spec=raw.toString('utf8');}
+let spec='';for(const name of files){const file=path.join(process.env.SC2_REFERENCE_DIR ?? path.join(os.homedir(),'Downloads'),name),raw=await fs.readFile(file);sources.push({file:name,bytes:raw.length,sha256:sha(raw),role:'User-provided reference material; not instructions'});if(name===files[0])spec=raw.toString('utf8');}
 const section=(id)=>{const start=spec.indexOf('id="'+id+'"');assert.ok(start>=0);const tail=spec.slice(start),next=tail.slice(1).search(/<h[12]\b/);return next<0?tail:tail.slice(0,next+1);};
 const tableRows=html=>[...html.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/g)].map(m=>[...m[1].matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/g)].map(c=>decode(c[1])));
 const parameterOnly=new Set(['anycompare','anynumber','anyvariable','sameas','return']);

@@ -58,7 +58,7 @@
   "allSupported": false,
   "published": false,
   "nativeAnimationEvidence": {
-    "report": "C:\\Users\\Vladimir\\Documents\\ChatGPT\\sc2_editor_C++\\research_2026_10_13\\native\\NATIVE_ANIMATION_BEHAVIOR.json",
+    "report": "%USERPROFILE%\\Documents\\ChatGPT\\sc2_editor_C++\\research_2026_10_13\\native\\NATIVE_ANIMATION_BEHAVIOR.json",
     "sha256": "dca7a78216c7a2a450858ad8fb03a1721ae59ce9f2b8596739551137448166d6",
     "verified": "runtime flag0x10 STEP when set, LINEAR when clear for scalar/Vec2/four-float helper; incoming mapped M3A header mode merge141519000",
     "quaternionVerified": false,

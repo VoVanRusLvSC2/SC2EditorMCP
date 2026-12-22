@@ -1,6 +1,6 @@
 # Locally vendored user-supplied model renderer
 
-Source: C:/Users/Vladimir/Downloads/models.zip, package @modkit/blizzard-models 1.0.0. Package declares GPL-2.0-only. Native TypeScript sources and the supplied binding provenance are retained. Source commit in supplied provenance: 1a14ba4eddd0ae88de273348ebd44cfb98a0581d. The browser chunks are self-contained supplied material/simulation implementations; no CDN or package code is executed from the archive during preview.
+Source: %USERPROFILE%/Downloads/models.zip, package @modkit/blizzard-models 1.0.0. Package declares GPL-2.0-only. Native TypeScript sources and the supplied binding provenance are retained. Source commit in supplied provenance: 1a14ba4eddd0ae88de273348ebd44cfb98a0581d. The browser chunks are self-contained supplied material/simulation implementations; no CDN or package code is executed from the archive during preview.
 
 Adaptations:
 - dist/m3/native/builder/effects.js: replace missing @modkit/codec-kit MAX_EFFECT_RIBBON_SIDES import with 32, verified in supplied bundle. Source counterpart retained unchanged.

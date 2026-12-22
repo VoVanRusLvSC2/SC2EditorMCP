@@ -367,7 +367,7 @@
     "releaseBuild": "charges-release-build-r3.log"
   },
   "frozenRunner": {
-    "candidate": "C:\\Users\\Vladimir\\AppData\\Local\\SC2EditorToolkit\\Candidates\\Charges-20261022-b05951bb-4e8c-4d85-9c96-08d1ef75cb18",
+    "candidate": "%LOCALAPPDATA%\\SC2EditorToolkit\\Candidates\\Charges-20261022-b05951bb-4e8c-4d85-9c96-08d1ef75cb18",
     "published": false,
     "sourceStableDuringBuild": true,
     "sourceSnapshotSha256": "ebb5f3a7d07fbcb6d53c1e8725a9673e78a97d3a7bfd12ce5422d117bb2d8a51",

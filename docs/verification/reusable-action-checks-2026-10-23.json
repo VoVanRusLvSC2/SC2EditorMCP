@@ -57,7 +57,7 @@
   "candidate": {
     "file": "work/launch-diagnostics-20261022/action-checks-candidate.json",
     "sha256": "b6430e6ae16a0afb1713a43b7f40e4b72b1f987e3b00d3a8fbad3a7645ca2165",
-    "directory": "C:\\Users\\Vladimir\\AppData\\Local\\SC2EditorToolkit\\Candidates\\ActionChecks-20261023-b2acb27a-7a13-4a77-9451-dfe283fc8dce",
+    "directory": "%LOCALAPPDATA%\\SC2EditorToolkit\\Candidates\\ActionChecks-20261023-b2acb27a-7a13-4a77-9451-dfe283fc8dce",
     "compiledFiles": 357,
     "productionSnapshotFiles": 363,
     "sourceSnapshotSha256": "cd02c5c2c8e54d2297d5dc14066161a857674d3100bef295757988abda07a492",
@@ -160,7 +160,7 @@
                 }
               }
             ],
-            "bridgeDirectory": "C:\\Users\\Vladimir\\AppData\\Local\\SC2EditorToolkit\\NativeGameEvidence\\94d63531-9c20-4da5-a616-9dfec19b8b82",
+            "bridgeDirectory": "%LOCALAPPDATA%\\SC2EditorToolkit\\NativeGameEvidence\\94d63531-9c20-4da5-a616-9dfec19b8b82",
             "stream": {
               "session": "010fc9efd32d329f02f248bb321f4e61",
               "runtimeEpoch": "f630ca0ab77e5b74bfa9a0a35c2294a0",
@@ -224,7 +224,7 @@
                 }
               }
             ],
-            "bridgeDirectory": "C:\\Users\\Vladimir\\AppData\\Local\\SC2EditorToolkit\\NativeGameEvidence\\94d63531-9c20-4da5-a616-9dfec19b8b82",
+            "bridgeDirectory": "%LOCALAPPDATA%\\SC2EditorToolkit\\NativeGameEvidence\\94d63531-9c20-4da5-a616-9dfec19b8b82",
             "stream": {
               "session": "010fc9efd32d329f02f248bb321f4e61",
               "runtimeEpoch": "f630ca0ab77e5b74bfa9a0a35c2294a0",
@@ -317,7 +317,7 @@
                 }
               }
             ],
-            "bridgeDirectory": "C:\\Users\\Vladimir\\AppData\\Local\\SC2EditorToolkit\\NativeGameEvidence\\94d63531-9c20-4da5-a616-9dfec19b8b82",
+            "bridgeDirectory": "%LOCALAPPDATA%\\SC2EditorToolkit\\NativeGameEvidence\\94d63531-9c20-4da5-a616-9dfec19b8b82",
             "stream": {
               "session": "49e081a1ab67048548c37c76c86ecf00",
               "runtimeEpoch": "333cecd4ff61cd5b26ee63d170a31674",
@@ -381,7 +381,7 @@
                 }
               }
             ],
-            "bridgeDirectory": "C:\\Users\\Vladimir\\AppData\\Local\\SC2EditorToolkit\\NativeGameEvidence\\94d63531-9c20-4da5-a616-9dfec19b8b82",
+            "bridgeDirectory": "%LOCALAPPDATA%\\SC2EditorToolkit\\NativeGameEvidence\\94d63531-9c20-4da5-a616-9dfec19b8b82",
             "stream": {
               "session": "49e081a1ab67048548c37c76c86ecf00",
               "runtimeEpoch": "333cecd4ff61cd5b26ee63d170a31674",
@@ -521,7 +521,7 @@
                 }
               }
             ],
-            "bridgeDirectory": "C:\\Users\\Vladimir\\AppData\\Local\\SC2EditorToolkit\\NativeGameEvidence\\94d63531-9c20-4da5-a616-9dfec19b8b82",
+            "bridgeDirectory": "%LOCALAPPDATA%\\SC2EditorToolkit\\NativeGameEvidence\\94d63531-9c20-4da5-a616-9dfec19b8b82",
             "stream": {
               "session": "b6e518d977053f74caea5368da8e5e31",
               "runtimeEpoch": "ef8b628318b1a09813bd7109e3e5e8a8",
@@ -631,7 +631,7 @@
                 }
               }
             ],
-            "bridgeDirectory": "C:\\Users\\Vladimir\\AppData\\Local\\SC2EditorToolkit\\NativeGameEvidence\\94d63531-9c20-4da5-a616-9dfec19b8b82",
+            "bridgeDirectory": "%LOCALAPPDATA%\\SC2EditorToolkit\\NativeGameEvidence\\94d63531-9c20-4da5-a616-9dfec19b8b82",
             "stream": {
               "session": "b6e518d977053f74caea5368da8e5e31",
               "runtimeEpoch": "ef8b628318b1a09813bd7109e3e5e8a8",
@@ -741,7 +741,7 @@
                 }
               }
             ],
-            "bridgeDirectory": "C:\\Users\\Vladimir\\AppData\\Local\\SC2EditorToolkit\\NativeGameEvidence\\94d63531-9c20-4da5-a616-9dfec19b8b82",
+            "bridgeDirectory": "%LOCALAPPDATA%\\SC2EditorToolkit\\NativeGameEvidence\\94d63531-9c20-4da5-a616-9dfec19b8b82",
             "stream": {
               "session": "b6e518d977053f74caea5368da8e5e31",
               "runtimeEpoch": "ef8b628318b1a09813bd7109e3e5e8a8",
@@ -876,7 +876,7 @@
                 }
               }
             ],
-            "bridgeDirectory": "C:\\Users\\Vladimir\\AppData\\Local\\SC2EditorToolkit\\NativeGameEvidence\\94d63531-9c20-4da5-a616-9dfec19b8b82",
+            "bridgeDirectory": "%LOCALAPPDATA%\\SC2EditorToolkit\\NativeGameEvidence\\94d63531-9c20-4da5-a616-9dfec19b8b82",
             "stream": {
               "session": "86f4dafcc363907ff99a8f0754bc34c2",
               "runtimeEpoch": "c2109868a83ac2566d9171c68c108223",
@@ -986,7 +986,7 @@
                 }
               }
             ],
-            "bridgeDirectory": "C:\\Users\\Vladimir\\AppData\\Local\\SC2EditorToolkit\\NativeGameEvidence\\94d63531-9c20-4da5-a616-9dfec19b8b82",
+            "bridgeDirectory": "%LOCALAPPDATA%\\SC2EditorToolkit\\NativeGameEvidence\\94d63531-9c20-4da5-a616-9dfec19b8b82",
             "stream": {
               "session": "86f4dafcc363907ff99a8f0754bc34c2",
               "runtimeEpoch": "c2109868a83ac2566d9171c68c108223",
@@ -1096,7 +1096,7 @@
                 }
               }
             ],
-            "bridgeDirectory": "C:\\Users\\Vladimir\\AppData\\Local\\SC2EditorToolkit\\NativeGameEvidence\\94d63531-9c20-4da5-a616-9dfec19b8b82",
+            "bridgeDirectory": "%LOCALAPPDATA%\\SC2EditorToolkit\\NativeGameEvidence\\94d63531-9c20-4da5-a616-9dfec19b8b82",
             "stream": {
               "session": "86f4dafcc363907ff99a8f0754bc34c2",
               "runtimeEpoch": "c2109868a83ac2566d9171c68c108223",
@@ -1206,7 +1206,7 @@
                 }
               }
             ],
-            "bridgeDirectory": "C:\\Users\\Vladimir\\AppData\\Local\\SC2EditorToolkit\\NativeGameEvidence\\473fc2cf-54e8-49b7-8411-394978151e4d",
+            "bridgeDirectory": "%LOCALAPPDATA%\\SC2EditorToolkit\\NativeGameEvidence\\473fc2cf-54e8-49b7-8411-394978151e4d",
             "stream": {
               "session": "50344322cc27b5bc8ed17fa9ddeb8a38",
               "runtimeEpoch": "e26942d7a56115226b338354d2713e40",
@@ -1270,7 +1270,7 @@
                 }
               }
             ],
-            "bridgeDirectory": "C:\\Users\\Vladimir\\AppData\\Local\\SC2EditorToolkit\\NativeGameEvidence\\473fc2cf-54e8-49b7-8411-394978151e4d",
+            "bridgeDirectory": "%LOCALAPPDATA%\\SC2EditorToolkit\\NativeGameEvidence\\473fc2cf-54e8-49b7-8411-394978151e4d",
             "stream": {
               "session": "50344322cc27b5bc8ed17fa9ddeb8a38",
               "runtimeEpoch": "e26942d7a56115226b338354d2713e40",
