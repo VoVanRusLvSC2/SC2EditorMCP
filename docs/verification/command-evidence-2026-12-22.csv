@@ -607,7 +607,7 @@
 "trigger.plan_file";"Отдельный вызов · см. детали";"ff314d4a7f504eba51d5ccc05a1a1dd1abf68168d765253fc0b8e47767d113f5"
 "trigger.recipe_boss";"Отдельный вызов · см. детали";"768d0857a54b7a31529aa1e84dcf4116eb37c2ec747436e6d9ea80f3e6f6c04b"
 "trigger.recipe_hero_select";"Отдельный вызов · см. детали";"e51024ea1b12c6910c0466ca19d584d828a49645b0e6448717b66bb5916458dd"
-"trigger.recipe_skirmish";"Частично · тайм-аут холодного запуска";"d817df7f12602b44784fddb4ddc0fc052cb9bb4647f9931e4b031f56c4047199"
+"trigger.recipe_skirmish";"Сквозной офлайн-сценарий";"d817df7f12602b44784fddb4ddc0fc052cb9bb4647f9931e4b031f56c4047199"
 "trigger.save";"Отдельный вызов · см. детали";"c9473c87229e9afcc6d279b49836be3be54b73e0847ab6151a33e3e25e7f193b"
 "trigger.search_functions";"Карта · см. ответ";"c9473c87229e9afcc6d279b49836be3be54b73e0847ab6151a33e3e25e7f193b"
 "trigger.types";"Карта · см. ответ";"c9473c87229e9afcc6d279b49836be3be54b73e0847ab6151a33e3e25e7f193b"

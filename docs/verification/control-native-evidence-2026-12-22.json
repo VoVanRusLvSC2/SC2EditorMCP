@@ -205,5 +205,20 @@
     },
     "archiveSha256": "cad0573dc562e1d0a31f0cc881494dab932c3912b7e585960e3947bab405cdb2",
     "xmlSha256": "0d65757d10b03b92fd181ede3e31e6b043499120c1fa5f37ac806ed333d45b0f"
+  },
+  "trigger.recipe_skirmish": {
+    "test": "src/tests/triggerSkirmish.test.ts",
+    "transport": "public MCP stdio, fresh process and temporary component directory",
+    "testDurationMs": 68049.252,
+    "perCallTimeoutMs": 90000,
+    "planSteps": 9,
+    "functions": 7,
+    "checks": [
+      "direct planning",
+      "batch planning",
+      "stage and read DemoMissionStart",
+      "discard and compare exact original Triggers"
+    ],
+    "limitation": "Earlier cold runs exceeded 90 seconds; latency across loads remains unqualified. Gameplay not exercised."
   }
 }
