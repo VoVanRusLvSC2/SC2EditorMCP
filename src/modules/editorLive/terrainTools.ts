@@ -220,6 +220,9 @@ export function registerTerrainTools(server: McpServer, live: EditorLiveWorkspac
         "Apply the original Modify Height Field dialog directly to the entire current open map at the supplied base height, with retain-existing and random-height disabled. This replaces height across the whole map, CANNOT BE UNDONE and CLEARS ALL existing Editor Undo history; it can affect cliffs, pathing and manual terrain. Call only when the user explicitly authorizes those consequences, with entireMap=true and clearUndo=true. A matching original warning is accepted once; other dialogs remain untouched. Native dialog closure is observed but terrain readback, gameplay and rendering are not verified. No save, copy or reopen. Unknown commits are never retried.",
       inputSchema: liveTerrainFlattenSchema,
     },
-    async (a) => result(await live.terrain.flatten(a)),
+    async (a) => {
+      const receipt = await live.terrain.flatten(a);
+      return { ...result(receipt), isError: receipt.status !== "submitted" };
+    },
   );
 }
