@@ -134,7 +134,8 @@ async function build(workspace: Workspace, runtime: RecoveryRuntime, args: Build
       const report = await fs.readFile(detail, "utf8").then(text => JSON.parse(text), () => null);
       const variant = report?.variants?.find((row: { error?: unknown }) => typeof row.error === "string");
       return { ...receipt, status: "recovery_failed",
-        reason: typeof variant?.error === "string" ? variant.error.slice(0, 1800) : failure,
+        reason: (variant?.error ?? (typeof report?.error === "string" ? report.error : failure)).slice(0, 1800),
+        ...(typeof report?.failedStage === "string" ? { failedStage: report.failedStage } : {}),
         ...(report ? { report: relative(detail) } : {}) };
     }
 
