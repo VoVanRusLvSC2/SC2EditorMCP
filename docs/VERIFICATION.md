@@ -5,6 +5,15 @@ lists 685 command names. The [Editor 98745 measurements](verification/control-na
 include the surviving object records after deletion, the reopened archive digest
 and native compilation of a recovered full-map candidate.
 
+On 22 December the built server returned the same 685 unique names through
+stdio `tools/list` in the `all` profile. Each ledger row includes the scope and
+observation from the historical QA archive and its relative artifact path.
+All 685 recorded digests matched the files on disk (246 paths, 243 distinct
+SHA-256 values). A single scenario can exercise multiple commands. The
+historical classifications were 658 offline scenarios, 15 Editor or game
+checks, 9 Toolkit checks, 2 partial checks and 1 failed run. Use the current
+evidence column and dated native observations for subsequent retests.
+
 The recovered candidate used a generated map entry point. Recovery 3.2.6
 (`d01d9c48`) also has a reproducible failure for an authored entry point.
 On a disposable copy call `recovery.build` with a saved map template and a
