@@ -39,3 +39,5 @@ The pending list recorded at 11:04:02 UTC on December 22 contained four Data com
 | `live.trigger.set_unit` | 1 | applied | Returned a result |
 
 The requested deletion test was additional to these 33. Its [archive comparison and reopened unit count](control-native-evidence-2026-12-22.json) are recorded separately.
+
+For `live.trigger.append_condition`, the immediate response was `needs_parameters`. A later `live.trigger.set_placed_unit` call verified the selected Marine in condition 1. Independent extraction of the saved QA archive (SHA-256 `24bb44d6cfb31d4564d2c65970f4f2621bcfa8f80b84de26e4847968430d1591`) found `UnitGetOwner(UnitFromId(5)) == 1` inside `lib1_gt_MineralIncomePlayer1_Func`. The Objects component identifies unit 5 as the Marine at (39, 40). This confirms persistence of the configured condition.
