@@ -43,7 +43,19 @@
     "galaxySha256": "dc9b4bbc23e18526af8b842cdb7f9244ab7fdf72f06576ba74bf09d4177ead3d",
     "nativeCompiler": "NOT_EXECUTED",
     "status": "recovery_failed",
-    "failedStage": "GENERATE_FRESH_TRIGGERS"
+    "failedStage": "GENERATE_FRESH_TRIGGERS",
+    "nativeGeneratedInput": {
+      "sourceArchiveSha256": "83eae04d7f3b2466c001e664e1ee0d856ed769a60ed6ebe803e26df21b40624a",
+      "inputGalaxySha256": "ea9f1fd572d5d5f45e4811d47298b18b588b3f6833954bb91833f06de8b8d1fa",
+      "candidateArchiveSha256": "ddc2ab139ff0756e26a289771e4a0f494f325f9cba0134f65e3d28ce69e5023d",
+      "exportGalaxySha256": "9cda42a4a24a7cba5326708ed6b2c93d62232e57f01fb076c4d0bb883f1b7332",
+      "fullMapCompilation": true,
+      "sourceUnchanged": true,
+      "exportDiff": "Only one additional pair of parentheses around the RelayReward comparison",
+      "offlineProgramMatch": true,
+      "strictExact": false,
+      "gameplayVerified": false
+    }
   },
   "live.refresh.begin": {
     "status": "prepared",
