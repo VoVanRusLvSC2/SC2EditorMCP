@@ -374,6 +374,7 @@ export class PreviewEngine {
       },
       sharedAssets,
     );
+    const previewBuildMs = Math.round(performance.now() - start);
     return {
       ...artifacts,
       resourceMode,
@@ -387,7 +388,9 @@ export class PreviewEngine {
       issueCount: scene.issues.length,
       timeUnit: scene.timeUnit,
       duration: scene.duration,
-      durationMs: Math.round(performance.now() - start),
+      sceneDurationMs: scene.ticksPerSecond ? Math.round(scene.duration * 1000 / scene.ticksPerSecond) : null,
+      previewBuildMs,
+      durationMs: previewBuildMs, // Historical field for preview generation time.
       engineValidated: false,
     };
   }
