@@ -143,6 +143,7 @@ export async function prepareImpl(
   input: z.input<typeof triggerPrepareSchema>,
   bound?: { archive: { archive: string; sha256: string }; window: EditorWindow },
 ) {
+  const started = performance.now();
   for (const [id, plan] of ctx.plans) if (plan.expires <= Date.now()) ctx.plans.delete(id);
   if (ctx.plans.size >= 4) throw Error("LIVE_TRIGGER_PREPARED_LIMIT");
   const args = triggerPrepareSchema.parse(input),
@@ -202,6 +203,7 @@ export async function prepareImpl(
   const catalog = uniqueLinks.length
     ? await captureTriggerCatalog(ctx.desktop, target, uniqueLinks, ctx.pause)
     : undefined;
+  const validatedAt = performance.now();
   const id = randomUUID(),
     root = path.join(ctx.workspace.root, ".sc2mcp-output/editor-live/triggers", id, "Components");
   await fs.mkdir(root, { recursive: true });
@@ -216,6 +218,7 @@ export async function prepareImpl(
   // Stage the generated graph in the private workspace. The source and
   // readback libraries are the disk evidence for the original Editor import.
   const runtime = await factory(root, "trigger-library");
+  const runtimeReadyAt = performance.now();
   try {
     if (catalog) {
       if (!runtime.bindTriggerCatalog) throw Error("LIVE_TRIGGER_CATALOG_BINDING_UNAVAILABLE");
@@ -228,6 +231,7 @@ export async function prepareImpl(
       }),
     );
     if (generated.accepted !== true) throw Error("LIVE_TRIGGER_GENERATOR_FAILED");
+    const authoredAt = performance.now();
     const drafts = runtime.workspace.draftFiles();
     if (!drafts.includes("Triggers") || runtime.workspace.binary.draftFiles().length)
       throw Error("LIVE_TRIGGER_INCOMPLETE_GROUP");
@@ -260,6 +264,12 @@ export async function prepareImpl(
     });
     return {
       status: "prepared",
+      timingMs: {
+        validate: Math.round(validatedAt - started),
+        setup: Math.round(runtimeReadyAt - validatedAt),
+        author: Math.round(authoredAt - runtimeReadyAt),
+        serialize: Math.round(performance.now() - authoredAt),
+      },
       planId: id,
       name: args.name,
       file,
