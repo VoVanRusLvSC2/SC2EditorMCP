@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import os from "node:os";
+import { archiveBackendAvailable, packArchive } from "../archive/archiveAdapter.js";
 import { Workspace } from "../core/workspace.js";
 import { LiveDocument } from "../modules/editorLive/document.js";
 import { LiveRefresh } from "../modules/editorLive/refresh.js";
@@ -130,6 +131,25 @@ test("pending user input and dialogs remain untouched", async (t) => {
   result = await beginRefresh(f.document, f.refresh, { ...f.input, saveIfDirty: true });
   assert.equal(result.status, "attention_required");
   assert.equal(f.state.saves, 0);
+});
+
+test("a multilingual archive stops refresh before native Save", { skip: !archiveBackendAvailable() }, async (t) => {
+  const f = await fixture(t);
+  const components = path.join(path.dirname(f.archive), "components");
+  for (const locale of ["enUS", "ruRU"]) {
+    const folder = path.join(components, locale + ".SC2Data", "LocalizedData");
+    await fs.mkdir(folder, { recursive: true });
+    await fs.writeFile(path.join(folder, "GameStrings.txt"), "DocInfo/Name=" + locale);
+  }
+  await packArchive(components, f.archive, { backup: false });
+  const original = await fs.readFile(f.archive);
+  const result = await beginRefresh(f.document, f.refresh, { ...f.input, saveIfDirty: true });
+  assert.equal(result.status, "attention_required");
+  assert.equal(result.reason, "multiple_locales");
+  assert.equal(result.saveAttempted, false);
+  assert.equal(f.state.saves, 0);
+  assert.equal("sessionId" in result, false);
+  assert.deepEqual(await fs.readFile(f.archive), original);
 });
 
 test("an uncertain native Save never starts preparation or repeats the Save", async (t) => {
