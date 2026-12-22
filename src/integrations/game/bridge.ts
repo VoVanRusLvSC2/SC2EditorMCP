@@ -2,10 +2,9 @@ import {promises as fs} from 'node:fs';
 import path from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import type {Workspace} from '../../core/workspace.js';
-import {GameStdioClient,type GameClient,type GameResult} from './transport.js';
-import {standaloneGameAdapter,verifyGameRuntime,type GameRuntimeIdentity} from './runtime.js';
-import {observeActionEvents,type ActionEventsRequest,type EventContinuation} from './actionEvents.js';
-import {gameMpqCompatibilityBootstrap} from './mpqCompatibility.js';
+import type {GameClient,GameResult} from './transport.js';
+import type {GameRuntimeIdentity} from './runtime.js';
+import type {ActionEventsRequest,EventContinuation} from './actionEvents.js';
 import {resolveRenderer} from '../renderBackend.js';
 
 function confirmedLaunch(result: GameResult): boolean {
@@ -91,6 +90,7 @@ export class NativeGameBridge {
     if(!this.client){
       if(!this.env.SC2_GAME_TOOLKIT_HOME)throw Error('GAME_TOOLKIT_NOT_CONFIGURED: set SC2_GAME_TOOLKIT_HOME to the private external installation');
       const home=await fs.realpath(this.env.SC2_GAME_TOOLKIT_HOME);
+      const {standaloneGameAdapter,verifyGameRuntime}=await import('./runtime.js');
       const adapter=await standaloneGameAdapter(home);
       if(adapter){
         if(this.env.SC2_GAME_REQUIRED_RELEASE||this.env.SC2_GAME_BINARIES)
@@ -101,11 +101,13 @@ export class NativeGameBridge {
       }
       await this.prepareExternalWork(home);
       if(!this.externalWorkRoot)await fs.mkdir(this.work,{recursive:true});
+      const {GameStdioClient}=await import('./transport.js');
       if(adapter){
         this.client=new GameStdioClient(adapter,["--work",this.work],home);
       }else{
         const script=path.join(home,'app','mcp_server.py');
         await fs.access(script);
+        const {gameMpqCompatibilityBootstrap}=await import('./mpqCompatibility.js');
         this.client=new GameStdioClient(this.env.SC2_GAME_PYTHON??'python',['-c',gameMpqCompatibilityBootstrap,script,'--work',this.work,'--binaries',this.env.SC2_GAME_BINARIES??path.join(home,'bin')],home);
       }
     }else if(this.externalWorkRoot){
@@ -155,7 +157,7 @@ export class NativeGameBridge {
     const supportsCpu=Array.isArray(modes)&&modes.includes('cpu');
     if(renderBackend==='auto'&&this.env.SC2GAME_RENDER_BACKEND==='cpu')renderBackend='cpu';
     if(renderBackend==='cpu'&&!supportsCpu)throw Error('GAME_CPU_RENDERER_UNAVAILABLE: the configured Toolkit does not advertise cpu rendering');
-    if(renderBackend==='auto'&&this.client instanceof GameStdioClient){
+    if(renderBackend==='auto'&&this.client instanceof (await import('./transport.js')).GameStdioClient){
       const configured=this.env.SC2GAME_RENDER_BACKEND;
       if(configured==='vulkan'||configured==='legacy')renderBackend=configured;
       else if(!supportsCpu && this.runtimeIdentity?.provenance!=='pinned_local_api')renderBackend=await resolveRenderer('auto');
@@ -192,6 +194,7 @@ export class NativeGameBridge {
     await this.connect();
     const directory=path.join(this.work,'action-'+randomUUID());await fs.mkdir(directory,{recursive:true});
     await fs.writeFile(path.join(directory,'request.json'),JSON.stringify(redactGameSecrets(request),null,2)+'\n');
+    const {observeActionEvents}=await import('./actionEvents.js');
     const report=await observeActionEvents(request,{call:(method,args)=>this.invoke(method,args),continuation:this.eventContinuation,record:async(name,result)=>{await fs.writeFile(path.join(directory,name+'.json'),JSON.stringify(result,null,2)+'\n');}});
     this.eventContinuation=report.continuation;
     try{await fs.writeFile(path.join(directory,'result.json'),JSON.stringify(report,null,2)+'\n');}

@@ -184,7 +184,9 @@ async function fixture(t: test.TestContext) {
         async () => {},
       ),
     live = create();
+  const beforeClose: Array<() => Promise<void>> = [];
   t.after(async () => {
+    for (const close of beforeClose.reverse()) await close();
     await live.close();
     const file = path.join(
       os.tmpdir(),
@@ -195,11 +197,12 @@ async function fixture(t: test.TestContext) {
       ) + ".json",
     );
     await fs.unlink(file).catch(() => {});
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 3 });
   });
   const target = { archive, windowId: w.windowId };
   return {
     root,
+    beforeClose,
     archive,
     desktop,
     w,
@@ -273,7 +276,7 @@ test("confirmed same-file revisions support undo and redo across MCP connections
   const revisionId = applied.revisionId;
   await f.live.close();
   const other = f.create();
-  t.after(() => other.close());
+  f.beforeClose.push(() => other.close());
   const args = { ...f.target, revisionId, mode: "same_file_refresh" as const };
   const initial = await other.history({ ...f.target, revisionId });
   assert.equal(initial.canUndo, true);
@@ -318,7 +321,7 @@ test("history recovery completes an acknowledged delayed close across MCP connec
   await f.live.close();
 
   const other = f.create();
-  t.after(() => other.close());
+  f.beforeClose.push(() => other.close());
   const recovery = { ...f.target, pendingId: undo.pendingId };
   assert.equal((await other.recover(recovery)).status, "pending_native");
   f.w.enabled = true;
@@ -590,7 +593,7 @@ test("a lost close reply survives a new MCP session and restores the original pa
       new McpServer({ name: "refresh-reconnect-test", version: "1" }), f.root,
       resolveModuleSelection({ SC2_MCP_PROFILE: "editor-live" }), false,
     );
-    t.after(() => server.close());
+    f.beforeClose.push(() => server.close());
     const live = Object.assign(Object.create(EditorLiveWorkspace.prototype) as EditorLiveWorkspace, {
       refresh: another,
     });
@@ -625,7 +628,7 @@ test("an acknowledged Close can finish a prepared refresh after the original fra
   assert.equal(await fs.readFile(f.archive, "utf8"), "original archive");
   f.w.enabled = true;
   const another = f.create();
-  t.after(() => another.close());
+  f.beforeClose.push(() => another.close());
   const recovered = await another.recover({ ...f.target, pendingId: pendingId(pending) });
   assert.equal(recovered.status, "refreshed");
   assert.equal(await fs.readFile(f.archive, "utf8"), "verified package:prepared payload");
@@ -857,7 +860,7 @@ test("Live MCP refresh compiles one snapshot and publishes only a confirmed curr
     new McpServer({ name: "refresh-test", version: "1" }), f.root,
     resolveModuleSelection({ SC2_MCP_PROFILE: "editor-live" }), false,
   );
-  t.after(async () => { await server.close(); await document.close(); });
+  f.beforeClose.push(() => document.close(), () => server.close());
   registerRefreshTools(server, current);
   const jobId = "2e533021-67b5-42ee-a1a4-7b906e94dc37";
   const bytes = Buffer.from("void InitMap () {}");
