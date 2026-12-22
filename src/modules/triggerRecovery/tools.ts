@@ -1,4 +1,3 @@
-import { componentHashes } from "../../archive/componentHashes.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -164,6 +163,7 @@ async function build(workspace: Workspace, runtime: RecoveryRuntime, args: Build
       folderReport = await arrange(components, args.folders);
       archive = path.join(output, "Organized.SC2Map");
       const after = await packArchive(components, archive);
+      const { componentHashes } = await import("../../archive/componentHashes.js");
       const originalScript = componentHashes(before.verification.contentSha256).get("MapScript.galaxy");
       if (!originalScript || originalScript !== componentHashes(after.verification.contentSha256).get("MapScript.galaxy"))
         throw Error("RECOVERY_ORGANIZATION_CHANGED_GALAXY");
