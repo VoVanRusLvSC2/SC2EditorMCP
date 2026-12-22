@@ -586,7 +586,23 @@ test("a lost close reply survives a new MCP session and restores the original pa
     assert.equal(observed.pendingId, pendingId(applied));
     assert.equal(f.state.closes, 1);
     assert.equal(f.state.opens, 0);
-    const recovered = await another.recover({ ...f.target, pendingId: observed.pendingId });
+    const server = createToolServer(
+      new McpServer({ name: "refresh-reconnect-test", version: "1" }), f.root,
+      resolveModuleSelection({ SC2_MCP_PROFILE: "editor-live" }), false,
+    );
+    t.after(() => server.close());
+    const live = Object.assign(Object.create(EditorLiveWorkspace.prototype) as EditorLiveWorkspace, {
+      refresh: another,
+    });
+    registerRefreshTools(server, live);
+    const tool = projectToolRegistry(server).batchTools.get("live.refresh.recover")!;
+    const response = CallToolResultSchema.parse(await tool.invoke(
+      tool.schema.parse({ ...f.target, pendingId: observed.pendingId }),
+      { mcpReq: { signal: new AbortController().signal } },
+    ));
+    const first = response.content[0];
+    assert.ok(!response.isError && first.type === "text");
+    const recovered = JSON.parse(first.text);
     assert.equal(recovered.status, "not_published");
     assert.equal((await another.pendingStatus(f.target)).status, "no_pending");
     assert.equal(f.state.closes, 1);
