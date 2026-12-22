@@ -83,5 +83,23 @@
       "after": "68975205b52c295168eb39a8c2f9f431e35493605bf49390826bf3433ed74d11",
       "node": "<CEffectDamage id=\"QAVerifyDamageDec22\">\r\n        <EditorCategories value=\"\"/>\r\n        <Amount value=\"17\"/>\r\n    </CEffectDamage>"
     }
+  },
+  "live.terrain.paint_at": {
+    "textureSet": "1 - Agria",
+    "texture": "Agria Dirt",
+    "slot": 0,
+    "status": "painted",
+    "component": "t3TextureMasks",
+    "beforeMaskSha256": "f4786c8007103a1c77576fbf778ad49f250b59662f2164a42e79334d63408847",
+    "afterMaskSha256": "f4786c8007103a1c77576fbf778ad49f250b59662f2164a42e79334d63408847"
+  },
+  "live.terrain.paint_batch": {
+    "textureSet": "1 - Agria",
+    "texture": "Agria Dirt",
+    "slot": 0,
+    "status": "painted",
+    "component": "t3TextureMasks",
+    "beforeMaskSha256": "f4786c8007103a1c77576fbf778ad49f250b59662f2164a42e79334d63408847",
+    "afterMaskSha256": "3d47495bee4ea48b677904bebe82d2bd6689e0441f37543e89d3c7be91a7d487"
   }
 }
