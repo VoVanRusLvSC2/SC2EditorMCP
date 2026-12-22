@@ -113,8 +113,8 @@ export class NativeGameBridge {
       try{return {...item,text:JSON.stringify(redactGameSecrets(JSON.parse(item.text)))};}catch{return item;}
     })};
   }
-  async attach(file:string,timeout=120,renderBackend:'auto'|'legacy'|'vulkan'='auto'){return this.serial(async()=>{
-    if(!['auto','legacy','vulkan'].includes(renderBackend))throw Error('GAME_RENDER_BACKEND_INVALID');
+  async attach(file:string,timeout=120,renderBackend:'auto'|'legacy'|'vulkan'|'cpu'='auto'){return this.serial(async()=>{
+    if(!['auto','legacy','vulkan','cpu'].includes(renderBackend))throw Error('GAME_RENDER_BACKEND_INVALID');
     if(this.env.SC2_GAME_ALLOW_LAUNCH!=='1')throw Error('GAME_LAUNCH_DISABLED: enable SC2_GAME_ALLOW_LAUNCH=1 for explicitly authorized local tests');
     if(this.source)throw Error('GAME_SESSION_ALREADY_OWNED: detach first');
     if(this.workspace.draftFiles().length)throw Error('GAME_PENDING_DRAFTS');
@@ -131,9 +131,18 @@ export class NativeGameBridge {
     }
     if (configuredExecutable === undefined && process.platform === "win32")
       executable = await (await import("./executable.js")).activeGameExecutable("C:/Program Files (x86)/StarCraft II");
-    if(!this.client || this.client instanceof GameStdioClient)
-      renderBackend=await resolveRenderer(renderBackend,this.env.SC2GAME_RENDER_BACKEND);
     const before=sha(await fs.readFile(real));await this.connect();
+    const schema=this.client!.tools().find(tool=>tool.name==='game.attach')?.inputSchema;
+    const properties=schema?.properties as {render_backend?:{enum?:unknown}} | undefined;
+    const modes=properties?.render_backend?.enum;
+    const supportsCpu=Array.isArray(modes)&&modes.includes('cpu');
+    if(renderBackend==='auto'&&this.env.SC2GAME_RENDER_BACKEND==='cpu')renderBackend='cpu';
+    if(renderBackend==='cpu'&&!supportsCpu)throw Error('GAME_CPU_RENDERER_UNAVAILABLE: the configured Toolkit does not advertise cpu rendering');
+    if(renderBackend==='auto'&&this.client instanceof GameStdioClient){
+      const configured=this.env.SC2GAME_RENDER_BACKEND;
+      if(configured==='vulkan'||configured==='legacy')renderBackend=configured;
+      else if(!supportsCpu)renderBackend=await resolveRenderer('auto');
+    }
     // Retain ownership for cleanup even when the launch response is lost.
     this.source={file:real,sha256:before,confirmed:false};
     this.eventContinuation=undefined;

@@ -15,13 +15,23 @@ import {actionEventsSchema} from '../integrations/game/actionEvents.js';
 import {NativeWorkflowGate} from '../modules/testing/gate.js';
 const ok=(data:unknown):GameResult=>({content:[{type:'text',text:JSON.stringify(data)}]});
 const launchOk=()=>ok({status:'ok',attached:true,hidden:true,mapConfirmed:true});
-async function fixture(t:test.TestContext,env:NodeJS.ProcessEnv={SC2_GAME_ALLOW_LAUNCH:'1'},handler?:GameClient['call']){
+async function fixture(t:test.TestContext,env:NodeJS.ProcessEnv={SC2_GAME_ALLOW_LAUNCH:'1'},handler?:GameClient['call'],renderModes?:string[]){
   const root=await fs.mkdtemp(path.join(os.tmpdir(),'sc2-game-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
   await fs.writeFile(path.join(root,'Map.SC2Map'),'saved source');
   const calls:Array<{name:string;args:Record<string,unknown>}>=[];let closed=0;
-  const client:GameClient={start:async()=>{},close:async()=>{closed++;},info:()=>({connected:true}),tools:()=>[{name:'game.attach',description:'launch',inputSchema:{type:'object'}}],call:async(name,args)=>{calls.push({name,args});return handler?handler(name,args):name==='game.attach'?launchOk():ok({status:'ok',attached:false});}};
+  const client:GameClient={start:async()=>{},close:async()=>{closed++;},info:()=>({connected:true}),tools:()=>[{name:'game.attach',description:'launch',inputSchema:{type:'object',properties:renderModes?{render_backend:{enum:renderModes}}:{}}}],call:async(name,args)=>{calls.push({name,args});return handler?handler(name,args):name==='game.attach'?launchOk():ok({status:'ok',attached:false});}};
   const bridge=new NativeGameBridge(new Workspace(root),{client,env});t.after(()=>bridge.close());return {bridge,root,calls,closed:()=>closed};
 }
+test('a configured CPU renderer is forwarded only to a Toolkit advertising CPU support',async t=>{
+  const f=await fixture(t,{SC2_GAME_ALLOW_LAUNCH:'1',SC2GAME_RENDER_BACKEND:'cpu'},undefined,['auto','legacy','vulkan','cpu']);
+  await f.bridge.attach('Map.SC2Map');
+  assert.equal(f.calls[0].args.render_backend,'cpu');
+});
+test('an older Toolkit refuses explicit CPU rendering before a game launch',async t=>{
+  const f=await fixture(t);
+  await assert.rejects(f.bridge.attach('Map.SC2Map',120,'cpu'),/GAME_CPU_RENDERER_UNAVAILABLE/);
+  assert.equal(f.calls.length,0);
+});
 test('launch is explicit, map is workspace-contained and drafts block game launch',async t=>{
   const f=await fixture(t,{});assert.equal(f.bridge.configuration().launchEnabled,false);
   await assert.rejects(f.bridge.attach('Map.SC2Map'),/LAUNCH_DISABLED/);assert.equal(f.calls.length,0);
