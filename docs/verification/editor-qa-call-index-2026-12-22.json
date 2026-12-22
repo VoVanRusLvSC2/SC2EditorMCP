@@ -1,0 +1,3363 @@
+{
+  "scope": "Captured MCP responses on isolated Editor QA copies, including supporting calls. A returned status describes that call only. The deletion archive comparison and reopened unit count are recorded separately in control-native-evidence-2026-12-22.json. Omitted readback flags were not recorded.",
+  "uniqueCommands": 55,
+  "calls": 383,
+  "artifactCount": 58,
+  "artifactsSha256": {
+    "unit-author-real-1797940966960.json": "34bba54fd485a6e9dcdfd5849e1c19d6ec19f17b76056afc3a9da1ec49186339",
+    "unit-camera-action-1797941183308.json": "80dcb2ad1c122e7423b7d2275adfc818f4ef6a857b6c2aaa884db24964c7702e",
+    "unit-camera-picker-1797941168513.json": "e739695831df359efdc5b2d179fdda50361081b5c4ef16dd6eca4f4c943ca1ae",
+    "unit-camera-save-1797941217137.json": "76021333569d1367abba5c7ba462c0a95c29f39c5d96f823a76b15f8a2beb36e",
+    "unit-camera-set-real-1797941202325.json": "37af1b3ec1c7506e62a61ada98ba0cfcabfa5e786b782c04b7a398e458b9bea5",
+    "unit-cells-native-1797940118721.json": "feff8591444a6eb270b6c141a24895ab70ad6c84301b473b3014117b4d6776c6",
+    "unit-choice-qa-9c1ac509-1797952687443.json": "dc1248264a16b39bf5157170762095c0378b0e48b89a883e1a94e6f44b30dc52",
+    "unit-cliff-save-1797940324842.json": "23e9b2557b74fd85f561ac76dc3e15069392f96341fb85f64b4a9b2c10a64a42",
+    "unit-condition-append-1797940441771.json": "89aa44498e7ce748dfb8d9bed5a3adae8e083f05b8066f5208d7123bb382afc6",
+    "unit-condition-append-valid-1797940453383.json": "5f25a28b035b6b9dcff89d022dc99161ffeaeb14ead9f15df14c40ec3840dab4",
+    "unit-condition-params-1797940665019.json": "c4f21a69b13744a5c9c6ac007caa532ed81f260c85e372f9983e56f61585f9ee",
+    "unit-condition-picker-1797940411730.json": "a4144862f1ed2cfd09c3cf31ecfaca12ac83a6fb5b578c68d60b535830639f0a",
+    "unit-condition-picker-valid-1797940426120.json": "ad9ec35b10b56066eedfa2fbffe86186a09d30cf7362a15563c75a0110788c95",
+    "unit-condition-placed-set-1797940682579.json": "74f7897c1921399bc02891c1ca12f307b386ea446c4da1b902656252c6c3d0de",
+    "unit-control-1797939377065.json": "11718cd50231881f954dbb928cf95db3e9c35fef27ebe8229f8a639344aa9000",
+    "unit-create-action-save-1797940777325.json": "1c376d446635ec8fa64924db9d9b0f0dede57b9d351369c5d9637bd806150fcb",
+    "unit-create-unit-action-1797940738403.json": "2d7066e5a8b877b4cb3d94783e38e92cf41ba5106d4184f0f0f746655f738b35",
+    "unit-create-unit-picker-1797940721586.json": "94d339c7b4b69c0f123fa03e958158d62ce9e40e4d9d90e31085d8e422f961d0",
+    "unit-create-unit-values-1797940761041.json": "a5739e53e98a6a06f221736e941e40c1a458d2b07284c9a2e6901ea5af719e58",
+    "unit-data-link-1797941012637.json": "910807bf18498cf958b39d8cf7a0c1ba40c0d93f5f22475ff1d1d0fd023d96f1",
+    "unit-duplicate-1797939461198.json": "a8f77cb58beeeb5dc196c32d966a01152abd0a1cdf5a7c92715ef49ad3460b53",
+    "unit-inspect-1797939412701.json": "2bd8f9d8c7623c10b6d57c7883cc8d433cd6c5edf77382ea3c34532044e8a6e3",
+    "unit-memory-scalar-1797941136231.json": "fe395b96e52d2038775ce03665b901188e5033dddb3274d55c346fa4cc5556de",
+    "unit-memory-wrong-provider-1797941251129.json": "7d544eea0c8844e76b85bc3f054eeb5420c4d0bf92c0345f50b539b8f53b4c6c",
+    "unit-move-delete-save-1797939638968.json": "954fcbbadb47b63f79f712cc3f2088d302086a25c6b6542fa6fe5f2ea8a52e45",
+    "unit-move-save-1797939511399.json": "704411dd45ceac49388c233cf1360480822d8af7d08f67112b6e383f62a05076",
+    "unit-observe-delete-1797939687171.json": "e7ad9b2c0c9d43e693cee1bd3c49bdf5c19b585d161b95d68f76797b260055ef",
+    "unit-paint-display-1797942519855.json": "bf9d82f98bbeb1e637b7165867b5aeefad13edab82ab5d999505af48e2406255",
+    "unit-paint-display-1797942543438.json": "91d5899ef885681e8568ccf3128e01ef19b370cbaf42111a7a06f1bf5be6d33f",
+    "unit-palette-cliff-1797940277725.json": "872a7600c59e0dfa1f8cb3d644a8085945ba0088bba369dd62198ce0f4db11c5",
+    "unit-palette-now-1797940220698.json": "450547017dcd8ca5facd363589ec54be2c040bf902b68534e7ebed38f314825a",
+    "unit-pathing-native-1797940048676.json": "d9637036fca6a54b5e89dcf2ca9e31fe3634253654ce02351807c14b4e0f154d",
+    "unit-recover-clean-1797941099313.json": "ac5df457337445916cbe3227086db75c63fa1c71a826301eadf8ceaa73fe39cb",
+    "unit-region-persist-1797940620944.json": "f92a0f7af5363a8a5888b06e51681c067264b7562f9ace0f277d93fb83adf9bd",
+    "unit-relay-tree-1797940386363.json": "b08ab82d690d6bf862410a3614e5b967cc2dd6e326b09ceba3a99a330ee267fc",
+    "unit-remove-temporary-1797941041893.json": "89b0660464dc7231343b302a7a5cbaad3eb4ce33939178688a81f853beec4ad7",
+    "unit-reopen-1797939749758.json": "df2cb01095ab475f4bba84460df3d79310e1b02264b8d80258ad4e401d5db3f2",
+    "unit-reopen-1797941690145.json": "651cb5ea714c2e8c73b0fc4da732e79158454f5559035bd477cf8ba0becff83d",
+    "unit-single-rock-1797942657616.json": "6f3693b0e842ae708d519d28bda060603607434540f85d005463fd912d285c0c",
+    "unit-switch-create-1797940863401.json": "637854af8eeeb13d0c1986f8861f735a6f8d8280f4dc13f1d92ecfd80f936381",
+    "unit-switch-picker-1797940848687.json": "58268677e5180f7e1c3a906f9be97e44e64ed3127906717db23b0c66d2a9e38a",
+    "unit-switch-set-1797940879929.json": "c8405ccbc470a15138b58f8b368ae3d8bb79f0b3f385d5a9a3e429e2c6821a94",
+    "unit-terrain-cliff-1797940295615.json": "28252bf045c3e02f333601f35d0e42fabc4e867532f130d601d67ec7a64ad26f",
+    "unit-terrain-ground-1797939831628.json": "31592496f101d816d0c60f31481cc09e5a1f7218e172a343e780e3bfbd8cc2e2",
+    "unit-terrain-masks-1797939912342.json": "89b0151ead191fb13dd5365d18020776ae79dbc1d5df973b98036e9ab59d369f",
+    "unit-terrain-masks-correct-1797939942430.json": "0dab56ddbad6d9a981579d3bb1b8569966cb7e639ca759a1afe2fd509013ce8a",
+    "unit-terrain-materials-1797940207724.json": "2bea33617ecc1957bde792450c27d68f0d7a8ba4394fe1d1ec822ba0d306005c",
+    "unit-terrain-relief-1797939881915.json": "573d492fe8c1121a9ae84e789ee30111516dc434923e0f7713c9be631c26a56c",
+    "unit-terrain-textures-1797940242949.json": "2c37d417b54b32c15d0ef016be17af20c288a44337d7fad8241e3e7916502d3f",
+    "unit-text-create-1797940816804.json": "1dc8062c860ae3fd50b2b73a45bbe4fcb5e4903fd53bcb477038d37b8d44acd5",
+    "unit-text-key-empty-1797940834529.json": "b01e056bd43bac45425747ac5b327f6e66344072c88467ce55b693146955ffb1",
+    "unit-text-picker-1797940801555.json": "8fa9f92bf4db5d34c346c109f7e055a9cfb3b67fb0db2b476c663606001ac7d3",
+    "unit-text-switch-save-1797940904810.json": "07cacbb6ec796b9c5336adafa79f91b7e09269e0f81583c08f95ed1f150418f4",
+    "unit-trigger-persist-1797940515876.json": "6e963bf08f1bb99a249bada9a5a1370027bb1199399eeb6c2c402fdc7dbc6303",
+    "unit-worker-gather-1797940475623.json": "86656253a147bc0567c70354eab2a14ba0af792cc0d9fdd82151f2518f19ec60",
+    "unit-worker-region-create-1797940586098.json": "717297afad448ddfe15a2e1d17ee1a3fc48a06c8b4da3a01cb80c8bf3f9db5cf",
+    "unit-worker-region-inspect-1797940566603.json": "b2ff9f3abcc17ebadf6c1f84cd4d498a045a92a83000390ca49dda22bb03a1bd",
+    "unit-worker-region-set-1797940603741.json": "413f3283b5c214c61bc2e355921b3705dc703286693b5637b2ed13a81f44e5ae"
+  },
+  "commands": {
+    "live.data.attach_unit_ability": [
+      {
+        "artifact": "unit-data-link-1797941012637.json",
+        "row": 4,
+        "isError": false,
+        "status": "applied",
+        "observations": {
+          "retryMutation": false,
+          "mapMutation": true,
+          "saved": false,
+          "documentDirty": true
+        }
+      }
+    ],
+    "live.data.author": [
+      {
+        "artifact": "unit-author-real-1797940966960.json",
+        "row": 3,
+        "isError": false,
+        "status": "applied",
+        "observations": {
+          "saved": false,
+          "nativeXmlVerified": true,
+          "nativeModelVerified": true,
+          "visualVerified": false,
+          "retryMutation": false
+        }
+      }
+    ],
+    "live.data.create_unit": [
+      {
+        "artifact": "unit-remove-temporary-1797941041893.json",
+        "row": 2,
+        "isError": false,
+        "status": "applied",
+        "observations": {
+          "mapMutation": true,
+          "retryMutation": false,
+          "saved": false,
+          "documentDirty": true
+        }
+      }
+    ],
+    "live.data.detach_unit_ability": [
+      {
+        "artifact": "unit-data-link-1797941012637.json",
+        "row": 8,
+        "isError": false,
+        "status": "applied",
+        "observations": {
+          "retryMutation": false,
+          "mapMutation": true,
+          "saved": false,
+          "documentDirty": true
+        }
+      }
+    ],
+    "live.data.group_recover": [
+      {
+        "artifact": "unit-recover-clean-1797941099313.json",
+        "row": 3,
+        "isError": true
+      }
+    ],
+    "live.data.read": [
+      {
+        "artifact": "unit-author-real-1797940966960.json",
+        "row": 2,
+        "isError": false
+      },
+      {
+        "artifact": "unit-memory-wrong-provider-1797941251129.json",
+        "row": 2,
+        "isError": false
+      },
+      {
+        "artifact": "unit-memory-wrong-provider-1797941251129.json",
+        "row": 4,
+        "isError": false
+      }
+    ],
+    "live.data.remove_unit": [
+      {
+        "artifact": "unit-remove-temporary-1797941041893.json",
+        "row": 4,
+        "isError": false,
+        "status": "applied",
+        "observations": {
+          "mapMutation": true,
+          "retryMutation": false,
+          "saved": false,
+          "documentDirty": true
+        }
+      }
+    ],
+    "live.document.save": [
+      {
+        "artifact": "unit-camera-save-1797941217137.json",
+        "row": 2,
+        "isError": false,
+        "status": "saved",
+        "observations": {
+          "retryMutation": false,
+          "saved": true,
+          "documentDirty": false,
+          "gameplayVerified": false
+        }
+      },
+      {
+        "artifact": "unit-camera-set-real-1797941202325.json",
+        "row": 2,
+        "isError": false,
+        "status": "saved",
+        "observations": {
+          "retryMutation": false,
+          "saved": true,
+          "documentDirty": false,
+          "gameplayVerified": false
+        }
+      },
+      {
+        "artifact": "unit-cells-native-1797940118721.json",
+        "row": 7,
+        "isError": false,
+        "status": "saved",
+        "observations": {
+          "retryMutation": false,
+          "saved": true,
+          "documentDirty": false,
+          "gameplayVerified": false
+        }
+      },
+      {
+        "artifact": "unit-cells-native-1797940118721.json",
+        "row": 14,
+        "isError": false,
+        "status": "saved",
+        "observations": {
+          "retryMutation": false,
+          "saved": true,
+          "documentDirty": false,
+          "gameplayVerified": false
+        }
+      },
+      {
+        "artifact": "unit-cliff-save-1797940324842.json",
+        "row": 2,
+        "isError": false,
+        "status": "saved",
+        "observations": {
+          "retryMutation": false,
+          "saved": true,
+          "documentDirty": false,
+          "gameplayVerified": false
+        }
+      },
+      {
+        "artifact": "unit-condition-placed-set-1797940682579.json",
+        "row": 6,
+        "isError": false,
+        "status": "saved",
+        "observations": {
+          "retryMutation": false,
+          "saved": true,
+          "documentDirty": false,
+          "gameplayVerified": false
+        }
+      },
+      {
+        "artifact": "unit-control-1797939377065.json",
+        "row": 2,
+        "isError": false,
+        "status": "already_clean",
+        "observations": {
+          "retryMutation": false,
+          "saved": false,
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-create-action-save-1797940777325.json",
+        "row": 2,
+        "isError": false,
+        "status": "saved",
+        "observations": {
+          "retryMutation": false,
+          "saved": true,
+          "documentDirty": false,
+          "gameplayVerified": false
+        }
+      },
+      {
+        "artifact": "unit-data-link-1797941012637.json",
+        "row": 2,
+        "isError": false,
+        "status": "saved",
+        "observations": {
+          "retryMutation": false,
+          "saved": true,
+          "documentDirty": false,
+          "gameplayVerified": false
+        }
+      },
+      {
+        "artifact": "unit-data-link-1797941012637.json",
+        "row": 5,
+        "isError": false,
+        "status": "saved",
+        "observations": {
+          "retryMutation": false,
+          "saved": true,
+          "documentDirty": false,
+          "gameplayVerified": false
+        }
+      },
+      {
+        "artifact": "unit-data-link-1797941012637.json",
+        "row": 9,
+        "isError": false,
+        "status": "saved",
+        "observations": {
+          "retryMutation": false,
+          "saved": true,
+          "documentDirty": false,
+          "gameplayVerified": false
+        }
+      },
+      {
+        "artifact": "unit-move-delete-save-1797939638968.json",
+        "row": 7,
+        "isError": true
+      },
+      {
+        "artifact": "unit-move-save-1797939511399.json",
+        "row": 5,
+        "isError": false,
+        "status": "saved",
+        "observations": {
+          "retryMutation": false,
+          "saved": true,
+          "documentDirty": false,
+          "gameplayVerified": false
+        }
+      },
+      {
+        "artifact": "unit-observe-delete-1797939687171.json",
+        "row": 4,
+        "isError": false,
+        "status": "saved",
+        "observations": {
+          "retryMutation": false,
+          "saved": true,
+          "documentDirty": false,
+          "gameplayVerified": false
+        }
+      },
+      {
+        "artifact": "unit-paint-display-1797942543438.json",
+        "row": 9,
+        "isError": false,
+        "status": "saved",
+        "observations": {
+          "retryMutation": false,
+          "saved": true,
+          "documentDirty": false,
+          "gameplayVerified": false
+        }
+      },
+      {
+        "artifact": "unit-pathing-native-1797940048676.json",
+        "row": 7,
+        "isError": false,
+        "status": "saved",
+        "observations": {
+          "retryMutation": false,
+          "saved": true,
+          "documentDirty": false,
+          "gameplayVerified": false
+        }
+      },
+      {
+        "artifact": "unit-pathing-native-1797940048676.json",
+        "row": 14,
+        "isError": false,
+        "status": "unknown",
+        "observations": {
+          "retryMutation": false,
+          "saved": false,
+          "backupVerified": true
+        }
+      },
+      {
+        "artifact": "unit-region-persist-1797940620944.json",
+        "row": 2,
+        "isError": false,
+        "status": "saved",
+        "observations": {
+          "retryMutation": false,
+          "saved": true,
+          "documentDirty": false,
+          "gameplayVerified": false
+        }
+      },
+      {
+        "artifact": "unit-remove-temporary-1797941041893.json",
+        "row": 3,
+        "isError": false,
+        "status": "saved",
+        "observations": {
+          "retryMutation": false,
+          "saved": true,
+          "documentDirty": false,
+          "gameplayVerified": false
+        }
+      },
+      {
+        "artifact": "unit-remove-temporary-1797941041893.json",
+        "row": 5,
+        "isError": false,
+        "status": "saved",
+        "observations": {
+          "retryMutation": false,
+          "saved": true,
+          "documentDirty": false,
+          "gameplayVerified": false
+        }
+      },
+      {
+        "artifact": "unit-single-rock-1797942657616.json",
+        "row": 8,
+        "isError": false,
+        "status": "saved",
+        "observations": {
+          "retryMutation": false,
+          "saved": true,
+          "documentDirty": false,
+          "gameplayVerified": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-masks-1797939912342.json",
+        "row": 2,
+        "isError": false,
+        "status": "saved",
+        "observations": {
+          "retryMutation": false,
+          "saved": true,
+          "documentDirty": false,
+          "gameplayVerified": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-masks-correct-1797939942430.json",
+        "row": 7,
+        "isError": false,
+        "status": "saved",
+        "observations": {
+          "retryMutation": false,
+          "saved": true,
+          "documentDirty": false,
+          "gameplayVerified": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-masks-correct-1797939942430.json",
+        "row": 14,
+        "isError": false,
+        "status": "unknown",
+        "observations": {
+          "retryMutation": false,
+          "saved": false,
+          "backupVerified": true
+        }
+      },
+      {
+        "artifact": "unit-terrain-materials-1797940207724.json",
+        "row": 9,
+        "isError": false,
+        "status": "saved",
+        "observations": {
+          "retryMutation": false,
+          "saved": true,
+          "documentDirty": false,
+          "gameplayVerified": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-materials-1797940207724.json",
+        "row": 15,
+        "isError": false,
+        "status": "saved",
+        "observations": {
+          "retryMutation": false,
+          "saved": true,
+          "documentDirty": false,
+          "gameplayVerified": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-relief-1797939881915.json",
+        "row": 2,
+        "isError": false,
+        "status": "saved",
+        "observations": {
+          "retryMutation": false,
+          "saved": true,
+          "documentDirty": false,
+          "gameplayVerified": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-relief-1797939881915.json",
+        "row": 10,
+        "isError": false,
+        "status": "saved",
+        "observations": {
+          "retryMutation": false,
+          "saved": true,
+          "documentDirty": false,
+          "gameplayVerified": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-relief-1797939881915.json",
+        "row": 18,
+        "isError": false,
+        "status": "saved",
+        "observations": {
+          "retryMutation": false,
+          "saved": true,
+          "documentDirty": false,
+          "gameplayVerified": false
+        }
+      },
+      {
+        "artifact": "unit-text-switch-save-1797940904810.json",
+        "row": 2,
+        "isError": false,
+        "status": "saved",
+        "observations": {
+          "retryMutation": false,
+          "saved": true,
+          "documentDirty": false,
+          "gameplayVerified": false
+        }
+      },
+      {
+        "artifact": "unit-trigger-persist-1797940515876.json",
+        "row": 2,
+        "isError": false,
+        "status": "saved",
+        "observations": {
+          "retryMutation": false,
+          "saved": true,
+          "documentDirty": false,
+          "gameplayVerified": false
+        }
+      }
+    ],
+    "live.document.status": [
+      {
+        "artifact": "unit-author-real-1797940966960.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-camera-action-1797941183308.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-camera-picker-1797941168513.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-camera-save-1797941217137.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": true
+        }
+      },
+      {
+        "artifact": "unit-camera-set-real-1797941202325.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": true
+        }
+      },
+      {
+        "artifact": "unit-cells-native-1797940118721.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-cells-native-1797940118721.json",
+        "row": 6,
+        "isError": false,
+        "observations": {
+          "documentDirty": true
+        }
+      },
+      {
+        "artifact": "unit-cells-native-1797940118721.json",
+        "row": 8,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-cells-native-1797940118721.json",
+        "row": 13,
+        "isError": false,
+        "observations": {
+          "documentDirty": true
+        }
+      },
+      {
+        "artifact": "unit-cells-native-1797940118721.json",
+        "row": 15,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-cells-native-1797940118721.json",
+        "row": 20,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-choice-qa-9c1ac509-1797952687443.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-cliff-save-1797940324842.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": true
+        }
+      },
+      {
+        "artifact": "unit-condition-append-1797940441771.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": true
+        }
+      },
+      {
+        "artifact": "unit-condition-append-valid-1797940453383.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": true
+        }
+      },
+      {
+        "artifact": "unit-condition-params-1797940665019.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-condition-picker-1797940411730.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-condition-picker-valid-1797940426120.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-condition-placed-set-1797940682579.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-control-1797939377065.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-create-action-save-1797940777325.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": true
+        }
+      },
+      {
+        "artifact": "unit-create-unit-action-1797940738403.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-create-unit-picker-1797940721586.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-create-unit-values-1797940761041.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": true
+        }
+      },
+      {
+        "artifact": "unit-data-link-1797941012637.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": true
+        }
+      },
+      {
+        "artifact": "unit-data-link-1797941012637.json",
+        "row": 3,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-data-link-1797941012637.json",
+        "row": 6,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-data-link-1797941012637.json",
+        "row": 10,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-duplicate-1797939461198.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-inspect-1797939412701.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-memory-scalar-1797941136231.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-memory-wrong-provider-1797941251129.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-memory-wrong-provider-1797941251129.json",
+        "row": 5,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-move-delete-save-1797939638968.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-move-save-1797939511399.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-observe-delete-1797939687171.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": true
+        }
+      },
+      {
+        "artifact": "unit-paint-display-1797942519855.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-paint-display-1797942543438.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-paint-display-1797942543438.json",
+        "row": 4,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-paint-display-1797942543438.json",
+        "row": 8,
+        "isError": false,
+        "observations": {
+          "documentDirty": true
+        }
+      },
+      {
+        "artifact": "unit-paint-display-1797942543438.json",
+        "row": 10,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-palette-cliff-1797940277725.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-palette-now-1797940220698.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-pathing-native-1797940048676.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-pathing-native-1797940048676.json",
+        "row": 6,
+        "isError": false,
+        "observations": {
+          "documentDirty": true
+        }
+      },
+      {
+        "artifact": "unit-pathing-native-1797940048676.json",
+        "row": 8,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-pathing-native-1797940048676.json",
+        "row": 13,
+        "isError": false,
+        "observations": {
+          "documentDirty": true
+        }
+      },
+      {
+        "artifact": "unit-recover-clean-1797941099313.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-recover-clean-1797941099313.json",
+        "row": 5,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-region-persist-1797940620944.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": true
+        }
+      },
+      {
+        "artifact": "unit-relay-tree-1797940386363.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-remove-temporary-1797941041893.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-reopen-1797939749758.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-reopen-1797941690145.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-single-rock-1797942657616.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-single-rock-1797942657616.json",
+        "row": 4,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-switch-create-1797940863401.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": true
+        }
+      },
+      {
+        "artifact": "unit-switch-picker-1797940848687.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": true
+        }
+      },
+      {
+        "artifact": "unit-switch-set-1797940879929.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": true
+        }
+      },
+      {
+        "artifact": "unit-terrain-cliff-1797940295615.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-cliff-1797940295615.json",
+        "row": 4,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-ground-1797939831628.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-masks-1797939912342.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": true
+        }
+      },
+      {
+        "artifact": "unit-terrain-masks-1797939912342.json",
+        "row": 3,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-masks-correct-1797939942430.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-masks-correct-1797939942430.json",
+        "row": 6,
+        "isError": false,
+        "observations": {
+          "documentDirty": true
+        }
+      },
+      {
+        "artifact": "unit-terrain-masks-correct-1797939942430.json",
+        "row": 8,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-masks-correct-1797939942430.json",
+        "row": 13,
+        "isError": false,
+        "observations": {
+          "documentDirty": true
+        }
+      },
+      {
+        "artifact": "unit-terrain-materials-1797940207724.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-materials-1797940207724.json",
+        "row": 4,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-materials-1797940207724.json",
+        "row": 8,
+        "isError": false,
+        "observations": {
+          "documentDirty": true
+        }
+      },
+      {
+        "artifact": "unit-terrain-materials-1797940207724.json",
+        "row": 10,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-materials-1797940207724.json",
+        "row": 14,
+        "isError": false,
+        "observations": {
+          "documentDirty": true
+        }
+      },
+      {
+        "artifact": "unit-terrain-materials-1797940207724.json",
+        "row": 16,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-relief-1797939881915.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": true
+        }
+      },
+      {
+        "artifact": "unit-terrain-relief-1797939881915.json",
+        "row": 3,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-relief-1797939881915.json",
+        "row": 9,
+        "isError": false,
+        "observations": {
+          "documentDirty": true
+        }
+      },
+      {
+        "artifact": "unit-terrain-relief-1797939881915.json",
+        "row": 11,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-relief-1797939881915.json",
+        "row": 17,
+        "isError": false,
+        "observations": {
+          "documentDirty": true
+        }
+      },
+      {
+        "artifact": "unit-terrain-relief-1797939881915.json",
+        "row": 19,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-relief-1797939881915.json",
+        "row": 25,
+        "isError": false,
+        "observations": {
+          "documentDirty": true
+        }
+      },
+      {
+        "artifact": "unit-terrain-textures-1797940242949.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-textures-1797940242949.json",
+        "row": 4,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-textures-1797940242949.json",
+        "row": 8,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-textures-1797940242949.json",
+        "row": 12,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-text-create-1797940816804.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-text-key-empty-1797940834529.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": true
+        }
+      },
+      {
+        "artifact": "unit-text-picker-1797940801555.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-text-switch-save-1797940904810.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": true
+        }
+      },
+      {
+        "artifact": "unit-trigger-persist-1797940515876.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": true
+        }
+      },
+      {
+        "artifact": "unit-worker-gather-1797940475623.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": true
+        }
+      },
+      {
+        "artifact": "unit-worker-region-create-1797940586098.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-worker-region-inspect-1797940566603.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-worker-region-set-1797940603741.json",
+        "row": 1,
+        "isError": false,
+        "observations": {
+          "documentDirty": true
+        }
+      }
+    ],
+    "live.memory.read": [
+      {
+        "artifact": "unit-memory-scalar-1797941136231.json",
+        "row": 3,
+        "isError": true
+      }
+    ],
+    "live.memory.set": [
+      {
+        "artifact": "unit-memory-wrong-provider-1797941251129.json",
+        "row": 3,
+        "isError": true
+      }
+    ],
+    "live.placement.cameras": [
+      {
+        "artifact": "unit-camera-action-1797941183308.json",
+        "row": 2,
+        "isError": false,
+        "status": "inspected",
+        "observations": {
+          "mapMutation": false,
+          "saved": false,
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-camera-set-real-1797941202325.json",
+        "row": 3,
+        "isError": false,
+        "status": "inspected",
+        "observations": {
+          "mapMutation": false,
+          "saved": false,
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-camera-set-real-1797941202325.json",
+        "row": 4,
+        "isError": false,
+        "status": "applied",
+        "observations": {
+          "mapMutation": true,
+          "retryMutation": false,
+          "saved": false,
+          "documentDirty": true
+        }
+      },
+      {
+        "artifact": "unit-camera-set-real-1797941202325.json",
+        "row": 5,
+        "isError": false,
+        "status": "inspected",
+        "observations": {
+          "mapMutation": false,
+          "saved": false,
+          "documentDirty": true
+        }
+      }
+    ],
+    "live.placement.delete": [
+      {
+        "artifact": "unit-move-delete-save-1797939638968.json",
+        "row": 6,
+        "isError": false,
+        "status": "unknown",
+        "observations": {
+          "saved": false,
+          "retryMutation": false
+        }
+      }
+    ],
+    "live.placement.duplicate": [
+      {
+        "artifact": "unit-duplicate-1797939461198.json",
+        "row": 4,
+        "isError": true
+      }
+    ],
+    "live.placement.inspect": [
+      {
+        "artifact": "unit-duplicate-1797939461198.json",
+        "row": 3,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-inspect-1797939412701.json",
+        "row": 3,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-move-delete-save-1797939638968.json",
+        "row": 3,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-move-delete-save-1797939638968.json",
+        "row": 5,
+        "isError": false,
+        "observations": {
+          "documentDirty": true
+        }
+      },
+      {
+        "artifact": "unit-move-save-1797939511399.json",
+        "row": 3,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-observe-delete-1797939687171.json",
+        "row": 3,
+        "isError": false,
+        "observations": {
+          "documentDirty": true
+        }
+      },
+      {
+        "artifact": "unit-reopen-1797939749758.json",
+        "row": 3,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-reopen-1797941690145.json",
+        "row": 3,
+        "isError": false,
+        "observations": {
+          "documentDirty": false
+        }
+      }
+    ],
+    "live.placement.move": [
+      {
+        "artifact": "unit-move-delete-save-1797939638968.json",
+        "row": 4,
+        "isError": false,
+        "status": "applied",
+        "observations": {
+          "documentDirty": true,
+          "retryMutation": false
+        }
+      },
+      {
+        "artifact": "unit-move-save-1797939511399.json",
+        "row": 4,
+        "isError": false,
+        "status": "applied",
+        "observations": {
+          "documentDirty": true,
+          "retryMutation": false
+        }
+      }
+    ],
+    "live.placement.prepare": [
+      {
+        "artifact": "unit-duplicate-1797939461198.json",
+        "row": 2,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-inspect-1797939412701.json",
+        "row": 2,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-move-delete-save-1797939638968.json",
+        "row": 2,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-move-save-1797939511399.json",
+        "row": 2,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-observe-delete-1797939687171.json",
+        "row": 2,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-reopen-1797939749758.json",
+        "row": 2,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-reopen-1797941690145.json",
+        "row": 2,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      }
+    ],
+    "live.placement.region_create": [
+      {
+        "artifact": "unit-worker-region-create-1797940586098.json",
+        "row": 3,
+        "isError": false,
+        "status": "applied",
+        "observations": {
+          "mapMutation": true,
+          "retryMutation": false,
+          "saved": false,
+          "documentDirty": true
+        }
+      }
+    ],
+    "live.placement.regions": [
+      {
+        "artifact": "unit-worker-region-create-1797940586098.json",
+        "row": 2,
+        "isError": false,
+        "status": "inspected",
+        "observations": {
+          "mapMutation": false,
+          "saved": false,
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-worker-region-create-1797940586098.json",
+        "row": 4,
+        "isError": false,
+        "status": "inspected",
+        "observations": {
+          "mapMutation": false,
+          "saved": false,
+          "documentDirty": true
+        }
+      },
+      {
+        "artifact": "unit-worker-region-inspect-1797940566603.json",
+        "row": 2,
+        "isError": false,
+        "status": "inspected",
+        "observations": {
+          "mapMutation": false,
+          "saved": false,
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-worker-region-set-1797940603741.json",
+        "row": 2,
+        "isError": false,
+        "status": "inspected",
+        "observations": {
+          "mapMutation": false,
+          "saved": false,
+          "documentDirty": true
+        }
+      }
+    ],
+    "live.terrain.cliff_at": [
+      {
+        "artifact": "unit-terrain-cliff-1797940295615.json",
+        "row": 7,
+        "isError": false,
+        "status": "sculpted",
+        "observations": {
+          "documentDirty": true,
+          "saved": false,
+          "retryMutation": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-textures-1797940242949.json",
+        "row": 15,
+        "isError": true
+      }
+    ],
+    "live.terrain.flatten_all": [
+      {
+        "artifact": "unit-cells-native-1797940118721.json",
+        "row": 19,
+        "isError": false,
+        "status": "stopped",
+        "observations": {
+          "retryMutation": false,
+          "saved": false
+        }
+      }
+    ],
+    "live.terrain.inspect": [
+      {
+        "artifact": "unit-paint-display-1797942543438.json",
+        "row": 3,
+        "isError": false,
+        "status": "inspected",
+        "observations": {
+          "documentDirty": false,
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-palette-cliff-1797940277725.json",
+        "row": 3,
+        "isError": false,
+        "status": "inspected",
+        "observations": {
+          "documentDirty": false,
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-palette-now-1797940220698.json",
+        "row": 3,
+        "isError": false,
+        "status": "inspected",
+        "observations": {
+          "documentDirty": false,
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-single-rock-1797942657616.json",
+        "row": 3,
+        "isError": false,
+        "status": "inspected",
+        "observations": {
+          "documentDirty": false,
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-cliff-1797940295615.json",
+        "row": 3,
+        "isError": false,
+        "status": "inspected",
+        "observations": {
+          "documentDirty": false,
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-materials-1797940207724.json",
+        "row": 3,
+        "isError": false,
+        "status": "inspected",
+        "observations": {
+          "documentDirty": false,
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-textures-1797940242949.json",
+        "row": 3,
+        "isError": false,
+        "status": "inspected",
+        "observations": {
+          "documentDirty": false,
+          "mapMutation": false
+        }
+      }
+    ],
+    "live.terrain.lower": [
+      {
+        "artifact": "unit-terrain-relief-1797939881915.json",
+        "row": 6,
+        "isError": false,
+        "status": "lowered",
+        "observations": {
+          "documentDirty": true,
+          "saved": false,
+          "retryMutation": false
+        }
+      }
+    ],
+    "live.terrain.paint_at": [
+      {
+        "artifact": "unit-paint-display-1797942543438.json",
+        "row": 7,
+        "isError": false,
+        "status": "painted",
+        "observations": {
+          "documentDirty": true,
+          "saved": false,
+          "retryMutation": false
+        }
+      },
+      {
+        "artifact": "unit-single-rock-1797942657616.json",
+        "row": 7,
+        "isError": false,
+        "status": "painted",
+        "observations": {
+          "documentDirty": true,
+          "saved": false,
+          "retryMutation": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-materials-1797940207724.json",
+        "row": 19,
+        "isError": true
+      },
+      {
+        "artifact": "unit-terrain-textures-1797940242949.json",
+        "row": 7,
+        "isError": true
+      }
+    ],
+    "live.terrain.paint_batch": [
+      {
+        "artifact": "unit-paint-display-1797942543438.json",
+        "row": 13,
+        "isError": false,
+        "status": "painted",
+        "observations": {
+          "documentDirty": true,
+          "saved": false,
+          "retryMutation": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-textures-1797940242949.json",
+        "row": 11,
+        "isError": true
+      }
+    ],
+    "live.terrain.pathing_at": [
+      {
+        "artifact": "unit-pathing-native-1797940048676.json",
+        "row": 5,
+        "isError": false,
+        "status": "painted",
+        "observations": {
+          "documentDirty": true,
+          "saved": false,
+          "retryMutation": false
+        }
+      }
+    ],
+    "live.terrain.pathing_batch": [
+      {
+        "artifact": "unit-pathing-native-1797940048676.json",
+        "row": 12,
+        "isError": false,
+        "status": "painted",
+        "observations": {
+          "documentDirty": true,
+          "saved": false,
+          "retryMutation": false
+        }
+      }
+    ],
+    "live.terrain.raise_at": [
+      {
+        "artifact": "unit-terrain-relief-1797939881915.json",
+        "row": 14,
+        "isError": false,
+        "status": "raised",
+        "observations": {
+          "documentDirty": true,
+          "saved": false,
+          "retryMutation": false
+        }
+      }
+    ],
+    "live.terrain.raise_batch": [
+      {
+        "artifact": "unit-terrain-ground-1797939831628.json",
+        "row": 5,
+        "isError": false,
+        "status": "raised",
+        "observations": {
+          "documentDirty": true,
+          "saved": false,
+          "retryMutation": false
+        }
+      }
+    ],
+    "live.terrain.seed_generate": [
+      {
+        "artifact": "unit-terrain-relief-1797939881915.json",
+        "row": 22,
+        "isError": false,
+        "status": "raised",
+        "observations": {
+          "documentDirty": true,
+          "saved": false,
+          "retryMutation": false
+        }
+      }
+    ],
+    "live.terrain.select_layer": [
+      {
+        "artifact": "unit-cells-native-1797940118721.json",
+        "row": 2,
+        "isError": false,
+        "status": "selected",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-cells-native-1797940118721.json",
+        "row": 9,
+        "isError": false,
+        "status": "selected",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-cells-native-1797940118721.json",
+        "row": 16,
+        "isError": false,
+        "status": "selected",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-paint-display-1797942519855.json",
+        "row": 2,
+        "isError": true
+      },
+      {
+        "artifact": "unit-paint-display-1797942543438.json",
+        "row": 2,
+        "isError": false,
+        "status": "selected",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-palette-cliff-1797940277725.json",
+        "row": 2,
+        "isError": false,
+        "status": "selected",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-palette-now-1797940220698.json",
+        "row": 2,
+        "isError": false,
+        "status": "selected",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-pathing-native-1797940048676.json",
+        "row": 2,
+        "isError": false,
+        "status": "selected",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-pathing-native-1797940048676.json",
+        "row": 9,
+        "isError": false,
+        "status": "selected",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-single-rock-1797942657616.json",
+        "row": 2,
+        "isError": false,
+        "status": "selected",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-cliff-1797940295615.json",
+        "row": 2,
+        "isError": false,
+        "status": "selected",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-ground-1797939831628.json",
+        "row": 2,
+        "isError": false,
+        "status": "selected",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-masks-1797939912342.json",
+        "row": 4,
+        "isError": false,
+        "status": "selected",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-masks-correct-1797939942430.json",
+        "row": 2,
+        "isError": false,
+        "status": "selected",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-masks-correct-1797939942430.json",
+        "row": 9,
+        "isError": false,
+        "status": "selected",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-materials-1797940207724.json",
+        "row": 2,
+        "isError": false,
+        "status": "selected",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-textures-1797940242949.json",
+        "row": 2,
+        "isError": false,
+        "status": "selected",
+        "observations": {
+          "documentDirty": false
+        }
+      }
+    ],
+    "live.terrain.visibility_at": [
+      {
+        "artifact": "unit-cells-native-1797940118721.json",
+        "row": 5,
+        "isError": false,
+        "status": "visibility_edited",
+        "observations": {
+          "documentDirty": true,
+          "saved": false,
+          "retryMutation": false
+        }
+      }
+    ],
+    "live.terrain.visibility_batch": [
+      {
+        "artifact": "unit-cells-native-1797940118721.json",
+        "row": 12,
+        "isError": false,
+        "status": "visibility_edited",
+        "observations": {
+          "documentDirty": true,
+          "saved": false,
+          "retryMutation": false
+        }
+      }
+    ],
+    "live.terrain.vision_at": [
+      {
+        "artifact": "unit-terrain-masks-1797939912342.json",
+        "row": 7,
+        "isError": true
+      },
+      {
+        "artifact": "unit-terrain-masks-correct-1797939942430.json",
+        "row": 5,
+        "isError": false,
+        "status": "painted",
+        "observations": {
+          "documentDirty": true,
+          "saved": false,
+          "retryMutation": false
+        }
+      }
+    ],
+    "live.terrain.vision_batch": [
+      {
+        "artifact": "unit-terrain-masks-correct-1797939942430.json",
+        "row": 12,
+        "isError": false,
+        "status": "painted",
+        "observations": {
+          "documentDirty": true,
+          "saved": false,
+          "retryMutation": false
+        }
+      }
+    ],
+    "live.terrain.water_at": [
+      {
+        "artifact": "unit-terrain-materials-1797940207724.json",
+        "row": 7,
+        "isError": false,
+        "status": "water_edited",
+        "observations": {
+          "documentDirty": true,
+          "saved": false,
+          "retryMutation": false
+        }
+      }
+    ],
+    "live.terrain.water_batch": [
+      {
+        "artifact": "unit-terrain-materials-1797940207724.json",
+        "row": 13,
+        "isError": false,
+        "status": "water_edited",
+        "observations": {
+          "documentDirty": true,
+          "saved": false,
+          "retryMutation": false
+        }
+      }
+    ],
+    "live.terrain.world_point": [
+      {
+        "artifact": "unit-cells-native-1797940118721.json",
+        "row": 3,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-cells-native-1797940118721.json",
+        "row": 4,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-cells-native-1797940118721.json",
+        "row": 10,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-cells-native-1797940118721.json",
+        "row": 11,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-cells-native-1797940118721.json",
+        "row": 17,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-cells-native-1797940118721.json",
+        "row": 18,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-paint-display-1797942543438.json",
+        "row": 5,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-paint-display-1797942543438.json",
+        "row": 6,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-paint-display-1797942543438.json",
+        "row": 11,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-paint-display-1797942543438.json",
+        "row": 12,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-pathing-native-1797940048676.json",
+        "row": 3,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-pathing-native-1797940048676.json",
+        "row": 4,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-pathing-native-1797940048676.json",
+        "row": 10,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-pathing-native-1797940048676.json",
+        "row": 11,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-single-rock-1797942657616.json",
+        "row": 5,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-single-rock-1797942657616.json",
+        "row": 6,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-cliff-1797940295615.json",
+        "row": 5,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-cliff-1797940295615.json",
+        "row": 6,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-ground-1797939831628.json",
+        "row": 3,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-ground-1797939831628.json",
+        "row": 4,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-ground-1797939831628.json",
+        "row": 6,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": true
+        }
+      },
+      {
+        "artifact": "unit-terrain-ground-1797939831628.json",
+        "row": 7,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": true
+        }
+      },
+      {
+        "artifact": "unit-terrain-masks-1797939912342.json",
+        "row": 5,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-masks-1797939912342.json",
+        "row": 6,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-masks-correct-1797939942430.json",
+        "row": 3,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-masks-correct-1797939942430.json",
+        "row": 4,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-masks-correct-1797939942430.json",
+        "row": 10,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-masks-correct-1797939942430.json",
+        "row": 11,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-materials-1797940207724.json",
+        "row": 5,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-materials-1797940207724.json",
+        "row": 6,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-materials-1797940207724.json",
+        "row": 11,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-materials-1797940207724.json",
+        "row": 12,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-materials-1797940207724.json",
+        "row": 17,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-materials-1797940207724.json",
+        "row": 18,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-relief-1797939881915.json",
+        "row": 4,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-relief-1797939881915.json",
+        "row": 5,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-relief-1797939881915.json",
+        "row": 7,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": true
+        }
+      },
+      {
+        "artifact": "unit-terrain-relief-1797939881915.json",
+        "row": 8,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": true
+        }
+      },
+      {
+        "artifact": "unit-terrain-relief-1797939881915.json",
+        "row": 12,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-relief-1797939881915.json",
+        "row": 13,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-relief-1797939881915.json",
+        "row": 15,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": true
+        }
+      },
+      {
+        "artifact": "unit-terrain-relief-1797939881915.json",
+        "row": 16,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": true
+        }
+      },
+      {
+        "artifact": "unit-terrain-relief-1797939881915.json",
+        "row": 20,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-relief-1797939881915.json",
+        "row": 21,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-relief-1797939881915.json",
+        "row": 23,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": true
+        }
+      },
+      {
+        "artifact": "unit-terrain-relief-1797939881915.json",
+        "row": 24,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": true
+        }
+      },
+      {
+        "artifact": "unit-terrain-textures-1797940242949.json",
+        "row": 5,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-textures-1797940242949.json",
+        "row": 6,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-textures-1797940242949.json",
+        "row": 9,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-textures-1797940242949.json",
+        "row": 10,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-textures-1797940242949.json",
+        "row": 13,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": false
+        }
+      },
+      {
+        "artifact": "unit-terrain-textures-1797940242949.json",
+        "row": 14,
+        "isError": false,
+        "status": "sampled",
+        "observations": {
+          "documentDirty": false
+        }
+      }
+    ],
+    "live.trigger.append_action": [
+      {
+        "artifact": "unit-camera-action-1797941183308.json",
+        "row": 3,
+        "isError": false,
+        "status": "needs_parameters",
+        "observations": {
+          "parametersVerified": false,
+          "nativeTreeVerified": true,
+          "saved": false,
+          "retryMutation": false
+        }
+      },
+      {
+        "artifact": "unit-create-unit-action-1797940738403.json",
+        "row": 2,
+        "isError": false,
+        "status": "needs_parameters",
+        "observations": {
+          "parametersVerified": false,
+          "nativeTreeVerified": true,
+          "saved": false,
+          "retryMutation": false
+        }
+      },
+      {
+        "artifact": "unit-switch-create-1797940863401.json",
+        "row": 2,
+        "isError": false,
+        "status": "needs_parameters",
+        "observations": {
+          "parametersVerified": false,
+          "nativeTreeVerified": true,
+          "saved": false,
+          "retryMutation": false
+        }
+      },
+      {
+        "artifact": "unit-text-create-1797940816804.json",
+        "row": 2,
+        "isError": false,
+        "status": "needs_parameters",
+        "observations": {
+          "parametersVerified": false,
+          "nativeTreeVerified": true,
+          "saved": false,
+          "retryMutation": false
+        }
+      }
+    ],
+    "live.trigger.append_condition": [
+      {
+        "artifact": "unit-condition-append-1797940441771.json",
+        "row": 2,
+        "isError": true
+      },
+      {
+        "artifact": "unit-condition-append-valid-1797940453383.json",
+        "row": 2,
+        "isError": false,
+        "status": "needs_parameters",
+        "observations": {
+          "parametersVerified": false,
+          "nativeTreeVerified": true,
+          "saved": false,
+          "retryMutation": false
+        }
+      }
+    ],
+    "live.trigger.details": [
+      {
+        "artifact": "unit-camera-action-1797941183308.json",
+        "row": 4,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-camera-set-real-1797941202325.json",
+        "row": 6,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-camera-set-real-1797941202325.json",
+        "row": 9,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-choice-qa-9c1ac509-1797952687443.json",
+        "row": 2,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-condition-append-valid-1797940453383.json",
+        "row": 3,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-condition-params-1797940665019.json",
+        "row": 2,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-condition-placed-set-1797940682579.json",
+        "row": 2,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-condition-placed-set-1797940682579.json",
+        "row": 5,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-create-unit-action-1797940738403.json",
+        "row": 3,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-create-unit-values-1797940761041.json",
+        "row": 2,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-create-unit-values-1797940761041.json",
+        "row": 5,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-create-unit-values-1797940761041.json",
+        "row": 8,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-switch-create-1797940863401.json",
+        "row": 3,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-switch-set-1797940879929.json",
+        "row": 2,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-text-create-1797940816804.json",
+        "row": 3,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-text-key-empty-1797940834529.json",
+        "row": 2,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-worker-gather-1797940475623.json",
+        "row": 2,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-worker-gather-1797940475623.json",
+        "row": 4,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-worker-region-inspect-1797940566603.json",
+        "row": 3,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-worker-region-set-1797940603741.json",
+        "row": 3,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-worker-region-set-1797940603741.json",
+        "row": 6,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      }
+    ],
+    "live.trigger.gather_workers": [
+      {
+        "artifact": "unit-worker-gather-1797940475623.json",
+        "row": 3,
+        "isError": false,
+        "status": "applied",
+        "observations": {
+          "saved": false,
+          "retryMutation": false
+        }
+      }
+    ],
+    "live.trigger.localized_text_key": [
+      {
+        "artifact": "unit-text-key-empty-1797940834529.json",
+        "row": 4,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      }
+    ],
+    "live.trigger.move_recover": [
+      {
+        "artifact": "unit-recover-clean-1797941099313.json",
+        "row": 4,
+        "isError": true
+      }
+    ],
+    "live.trigger.parameters": [
+      {
+        "artifact": "unit-camera-action-1797941183308.json",
+        "row": 5,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-camera-set-real-1797941202325.json",
+        "row": 7,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-choice-qa-9c1ac509-1797952687443.json",
+        "row": 3,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-condition-params-1797940665019.json",
+        "row": 3,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-condition-params-1797940665019.json",
+        "row": 4,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-condition-placed-set-1797940682579.json",
+        "row": 3,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-create-unit-action-1797940738403.json",
+        "row": 4,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-create-unit-values-1797940761041.json",
+        "row": 3,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-create-unit-values-1797940761041.json",
+        "row": 6,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-create-unit-values-1797940761041.json",
+        "row": 9,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-switch-create-1797940863401.json",
+        "row": 4,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-switch-set-1797940879929.json",
+        "row": 3,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-text-create-1797940816804.json",
+        "row": 4,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-text-key-empty-1797940834529.json",
+        "row": 3,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-worker-region-inspect-1797940566603.json",
+        "row": 4,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-worker-region-set-1797940603741.json",
+        "row": 4,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      }
+    ],
+    "live.trigger.picker_choices": [
+      {
+        "artifact": "unit-camera-picker-1797941168513.json",
+        "row": 2,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-condition-picker-1797940411730.json",
+        "row": 2,
+        "isError": true
+      },
+      {
+        "artifact": "unit-condition-picker-valid-1797940426120.json",
+        "row": 2,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-create-unit-picker-1797940721586.json",
+        "row": 2,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-switch-picker-1797940848687.json",
+        "row": 2,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      },
+      {
+        "artifact": "unit-text-picker-1797940801555.json",
+        "row": 2,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      }
+    ],
+    "live.trigger.set_camera": [
+      {
+        "artifact": "unit-camera-set-real-1797941202325.json",
+        "row": 8,
+        "isError": false,
+        "status": "applied",
+        "observations": {
+          "saved": false,
+          "retryMutation": false,
+          "parameterVerified": true
+        }
+      }
+    ],
+    "live.trigger.set_game_link": [
+      {
+        "artifact": "unit-create-unit-values-1797940761041.json",
+        "row": 10,
+        "isError": false,
+        "status": "stopped",
+        "observations": {
+          "saved": false,
+          "retryMutation": false,
+          "parameterVerified": false
+        }
+      }
+    ],
+    "live.trigger.set_placed_unit": [
+      {
+        "artifact": "unit-condition-placed-set-1797940682579.json",
+        "row": 4,
+        "isError": false,
+        "status": "applied",
+        "observations": {
+          "saved": false,
+          "retryMutation": false,
+          "parameterVerified": true
+        }
+      }
+    ],
+    "live.trigger.set_point": [
+      {
+        "artifact": "unit-create-unit-values-1797940761041.json",
+        "row": 7,
+        "isError": false,
+        "status": "applied",
+        "observations": {
+          "saved": false,
+          "retryMutation": false,
+          "parameterVerified": true
+        }
+      }
+    ],
+    "live.trigger.set_region": [
+      {
+        "artifact": "unit-worker-region-set-1797940603741.json",
+        "row": 5,
+        "isError": false,
+        "status": "applied",
+        "observations": {
+          "saved": false,
+          "retryMutation": false,
+          "parameterVerified": true
+        }
+      }
+    ],
+    "live.trigger.set_trigger": [
+      {
+        "artifact": "unit-choice-qa-9c1ac509-1797952687443.json",
+        "row": 4,
+        "isError": true,
+        "status": "stopped",
+        "observations": {
+          "saved": false,
+          "retryMutation": false,
+          "parameterVerified": false
+        }
+      },
+      {
+        "artifact": "unit-switch-set-1797940879929.json",
+        "row": 4,
+        "isError": false,
+        "status": "stopped",
+        "observations": {
+          "saved": false,
+          "retryMutation": false,
+          "parameterVerified": false
+        }
+      }
+    ],
+    "live.trigger.set_unit": [
+      {
+        "artifact": "unit-create-unit-values-1797940761041.json",
+        "row": 4,
+        "isError": false,
+        "status": "applied",
+        "observations": {
+          "saved": false,
+          "retryMutation": false,
+          "parameterVerified": true,
+          "catalogIdVerified": false
+        }
+      }
+    ],
+    "live.trigger.tree": [
+      {
+        "artifact": "unit-relay-tree-1797940386363.json",
+        "row": 2,
+        "isError": false,
+        "observations": {
+          "mapMutation": false
+        }
+      }
+    ],
+    "live.windows": [
+      {
+        "artifact": "unit-author-real-1797940966960.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-camera-action-1797941183308.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-camera-picker-1797941168513.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-camera-save-1797941217137.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-camera-set-real-1797941202325.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-cells-native-1797940118721.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-choice-qa-9c1ac509-1797952687443.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-cliff-save-1797940324842.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-condition-append-1797940441771.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-condition-append-valid-1797940453383.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-condition-params-1797940665019.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-condition-picker-1797940411730.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-condition-picker-valid-1797940426120.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-condition-placed-set-1797940682579.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-control-1797939377065.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-create-action-save-1797940777325.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-create-unit-action-1797940738403.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-create-unit-picker-1797940721586.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-create-unit-values-1797940761041.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-data-link-1797941012637.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-duplicate-1797939461198.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-inspect-1797939412701.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-memory-scalar-1797941136231.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-memory-scalar-1797941136231.json",
+        "row": 2,
+        "isError": false
+      },
+      {
+        "artifact": "unit-memory-wrong-provider-1797941251129.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-move-delete-save-1797939638968.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-move-save-1797939511399.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-observe-delete-1797939687171.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-paint-display-1797942519855.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-paint-display-1797942543438.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-palette-cliff-1797940277725.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-palette-now-1797940220698.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-pathing-native-1797940048676.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-recover-clean-1797941099313.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-recover-clean-1797941099313.json",
+        "row": 2,
+        "isError": false
+      },
+      {
+        "artifact": "unit-region-persist-1797940620944.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-relay-tree-1797940386363.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-remove-temporary-1797941041893.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-reopen-1797939749758.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-reopen-1797941690145.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-single-rock-1797942657616.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-switch-create-1797940863401.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-switch-picker-1797940848687.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-switch-set-1797940879929.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-terrain-cliff-1797940295615.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-terrain-ground-1797939831628.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-terrain-masks-1797939912342.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-terrain-masks-correct-1797939942430.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-terrain-materials-1797940207724.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-terrain-relief-1797939881915.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-terrain-textures-1797940242949.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-text-create-1797940816804.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-text-key-empty-1797940834529.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-text-picker-1797940801555.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-text-switch-save-1797940904810.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-trigger-persist-1797940515876.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-worker-gather-1797940475623.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-worker-region-create-1797940586098.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-worker-region-inspect-1797940566603.json",
+        "row": 0,
+        "isError": false
+      },
+      {
+        "artifact": "unit-worker-region-set-1797940603741.json",
+        "row": 0,
+        "isError": false
+      }
+    ]
+  }
+}
