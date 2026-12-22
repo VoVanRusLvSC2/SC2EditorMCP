@@ -234,6 +234,43 @@ test("Terrain Cells batches guard every sample and retain unavailable ground rea
   assert.equal(await fs.readFile(f.target.archive, "utf8"), "original");
 });
 
+test("vision, water and pathing batches dispatch each brush once and retain every receipt", async (t) => {
+  const f = await fixture(t);
+  const cleanTitle = f.state.window.title.replace("*]", "]");
+  const points = [{ x: 14, y: 15, z: 8 }, { x: 29, y: 31, z: 9 }];
+  const input = { ...f.input, points, editableArea: { minX: 0, minY: 0, maxX: 40, maxY: 40 }, protectedAreas: [] };
+  const sent: number[] = [];
+  const terrain = new LiveTerrain(f.root, {
+    ...f.desktop,
+    command: async (_window, operation, args) => {
+      assert.ok(args);
+      assert.equal(args.unit, "@batch");
+      assert.equal(args.expected, "14,15,8;29,31,9");
+      assert.equal(args.token, operation === 102 ? "block" : "add");
+      assert.equal(args.value, operation === 104 ? "Water|8.00" : operation === 106 ? "Ground" : undefined);
+      sent.push(operation);
+      f.state.window.title = cleanTitle.replace(".SC2Map]", ".SC2Map*]");
+      return { status: operation === 104 ? "water_edited" : "painted",
+        before: points[0], after: points[0], undoAvailable: true,
+        points: points.map(point => ({ before: point, after: point })) };
+    },
+  }, undefined, async () => {});
+  t.after(() => terrain.close());
+  for (const apply of [
+    () => terrain.visionBatch({ ...input, action: "block" }),
+    () => terrain.waterBatch({ ...input, action: "add", material: { name: "Water", heightLabel: "8.00" } }),
+    () => terrain.pathingBatch({ ...input, action: "add", type: "Ground" }),
+  ]) {
+    f.state.window.title = cleanTitle;
+    const result = await apply();
+    assert.ok("points" in result);
+    assert.deepEqual(result.points, points.map(point => ({before: point, after: point})));
+    assert.equal(result.saved, false);
+  }
+  assert.deepEqual(sent, [102, 104, 106]);
+  assert.equal(await fs.readFile(f.target.archive, "utf8"), "original");
+});
+
 test("the native Raise stroke checks ownership bounds and leaves the same document dirty", async (t) => {
   const f = await fixture(t);
   f.state.window.title = f.state.window.title.replace("*]", "]");
