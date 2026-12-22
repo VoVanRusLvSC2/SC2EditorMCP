@@ -1,0 +1,22 @@
+{
+  "command": "live.trigger.set_trigger",
+  "build": 98745,
+  "trigger": "Relay Income/ECONOMY/MineralIncomePlayer1",
+  "item": 9,
+  "parameter": 1,
+  "before": {
+    "Type": "Trigger",
+    "Library": "1",
+    "Id": "AA770001"
+  },
+  "after": {
+    "Type": "Trigger",
+    "Library": "1",
+    "Id": "AA770002"
+  },
+  "readback": "Trigger: QAReceiverB",
+  "generatedGalaxy": "TriggerEnable(lib1_gt_QAReceiverB, false);",
+  "savedCopySha256": "e57f163d5207fca11bbc16516c4b95a42a8a5a08300ca1fe3ab460cbfa76b5ab",
+  "callsSha256": "428d09ce63ae3ea2d553eab517c076266e6fb533eece0949a54ab2a773443462",
+  "scope": "Existing literal trigger reference. Switching a Current Trigger expression to a literal remains unverified."
+}

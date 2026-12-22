@@ -35,7 +35,7 @@ The pending list recorded at 11:04:02 UTC on December 22 contained four Data com
 | `live.trigger.set_placed_unit` | 1 | applied | Returned a result |
 | `live.trigger.set_point` | 1 | applied | Returned a result |
 | `live.trigger.set_region` | 1 | applied | Returned a result |
-| `live.trigger.set_trigger` | 2 | MCP error, stopped | Only refusal |
+| `live.trigger.set_trigger` | 3 | stopped, applied | [Existing literal changed, XML and Galaxy verified](editor-trigger-literal-2026-12-22.json). Current Trigger conversion remains open. |
 | `live.trigger.set_unit` | 1 | applied | Returned a result |
 
 The requested deletion test was additional to these 33. Its [archive comparison and reopened unit count](control-native-evidence-2026-12-22.json) are recorded separately.
