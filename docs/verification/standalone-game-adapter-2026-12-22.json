@@ -1,0 +1,36 @@
+{
+  "toolkitPrivateCommit": "f2bd2a6",
+  "asset": "SC2GameAdapter.exe",
+  "assetSha256": "cdf5d25db2f41beff99cf35928fc58d1fda3968f34dfd6a66fd081918d21a91b",
+  "attach": {
+    "status": "ok",
+    "hidden": true,
+    "attached": true,
+    "mapConfirmed": true,
+    "sourceSha256": "977ebead137c0aaff8f26f3bf09ffc5f7f9be77c7a2e4cc6f99ca12121aef9fd",
+    "build": 98745,
+    "playerId": 1,
+    "gameLoop": 1,
+    "provider": "local-sc2-api"
+  },
+  "confirmation": {
+    "sourceUnchanged": true,
+    "sourceSha256": "977ebead137c0aaff8f26f3bf09ffc5f7f9be77c7a2e4cc6f99ca12121aef9fd",
+    "sessionConfirmed": true
+  },
+  "archiveAfter": "977ebead137c0aaff8f26f3bf09ffc5f7f9be77c7a2e4cc6f99ca12121aef9fd",
+  "detached": true,
+  "uiRuntimeProbe": {
+    "provider": "separate QA render adapter",
+    "frameHandles": 892,
+    "total": 892,
+    "confirmed": 0,
+    "reason": "UI_RUNTIME_CONTROL_FAILED",
+    "ok": false,
+    "exitCode": 0
+  },
+  "rawLogDigests": {
+    "game": "7F8F654621E58DEB7080F53DA388809D8E1B9C5FF5A907D99CFA2126EEBD1E36",
+    "ui": "C1982216BD957C26E5B34D3A79D7A4721FC97E3EE0CF781AA30337FAAC568EB9"
+  }
+}

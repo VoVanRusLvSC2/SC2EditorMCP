@@ -10,7 +10,7 @@ import {GameStdioClient,type GameClient,type GameResult} from '../integrations/g
 import {registerNativeGameTools} from '../integrations/game/tools.js';
 import type {McpServer} from '@modelcontextprotocol/server';
 import {createHash} from 'node:crypto';
-import {verifyGameRuntime} from '../integrations/game/runtime.js';
+import {standaloneGameAdapter,verifyGameRuntime} from '../integrations/game/runtime.js';
 import {actionEventsSchema} from '../integrations/game/actionEvents.js';
 
 test('a failed Toolkit subprocess never exposes its positional session credential',()=>{
@@ -242,4 +242,12 @@ test("game launch resolves only a unique active installed build", async (t) => {
   await assert.rejects(activeGameExecutable(root), /GAME_BUILD_AMBIGUOUS/);
   await fs.writeFile(info, rows + "\n../escape|1");
   await assert.rejects(activeGameExecutable(root), /GAME_BUILD_INVALID/);
+});
+
+test('standalone game provider refuses a substituted executable before launch',async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'sc2-game-adapter-'));
+  t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  assert.equal(await standaloneGameAdapter(root),undefined);
+  await fs.writeFile(path.join(root,'SC2GameAdapter.exe'),'unrecognized');
+  await assert.rejects(standaloneGameAdapter(root),/GAME_STANDALONE_ADAPTER_CHANGED/);
 });

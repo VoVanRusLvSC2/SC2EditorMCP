@@ -3,7 +3,7 @@ import path from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import type {Workspace} from '../../core/workspace.js';
 import {GameStdioClient,type GameClient,type GameResult} from './transport.js';
-import {verifyGameRuntime,type GameRuntimeIdentity} from './runtime.js';
+import {standaloneGameAdapter,verifyGameRuntime,type GameRuntimeIdentity} from './runtime.js';
 import {observeActionEvents,type ActionEventsRequest,type EventContinuation} from './actionEvents.js';
 import {gameMpqCompatibilityBootstrap} from './mpqCompatibility.js';
 import {resolveRenderer} from '../renderBackend.js';
@@ -90,11 +90,24 @@ export class NativeGameBridge {
   private async connect(){
     if(!this.client){
       if(!this.env.SC2_GAME_TOOLKIT_HOME)throw Error('GAME_TOOLKIT_NOT_CONFIGURED: set SC2_GAME_TOOLKIT_HOME to the private external installation');
-      const home=await fs.realpath(this.env.SC2_GAME_TOOLKIT_HOME),script=path.join(home,'app','mcp_server.py');await fs.access(script);
-      this.runtimeIdentity=await verifyGameRuntime(home,this.env.SC2_GAME_BINARIES,{requiredRelease:this.env.SC2_GAME_REQUIRED_RELEASE});
+      const home=await fs.realpath(this.env.SC2_GAME_TOOLKIT_HOME);
+      const adapter=await standaloneGameAdapter(home);
+      if(adapter){
+        if(this.env.SC2_GAME_REQUIRED_RELEASE||this.env.SC2_GAME_BINARIES)
+          throw Error("GAME_STANDALONE_ADAPTER_CONFIG_CONFLICT");
+        this.runtimeIdentity={provenance:"pinned_local_api",verifiedFiles:1,binaryOverride:false};
+      }else{
+        this.runtimeIdentity=await verifyGameRuntime(home,this.env.SC2_GAME_BINARIES,{requiredRelease:this.env.SC2_GAME_REQUIRED_RELEASE});
+      }
       await this.prepareExternalWork(home);
       if(!this.externalWorkRoot)await fs.mkdir(this.work,{recursive:true});
-      this.client=new GameStdioClient(this.env.SC2_GAME_PYTHON??'python',['-c',gameMpqCompatibilityBootstrap,script,'--work',this.work,'--binaries',this.env.SC2_GAME_BINARIES??path.join(home,'bin')],home);
+      if(adapter){
+        this.client=new GameStdioClient(adapter,["--work",this.work],home);
+      }else{
+        const script=path.join(home,'app','mcp_server.py');
+        await fs.access(script);
+        this.client=new GameStdioClient(this.env.SC2_GAME_PYTHON??'python',['-c',gameMpqCompatibilityBootstrap,script,'--work',this.work,'--binaries',this.env.SC2_GAME_BINARIES??path.join(home,'bin')],home);
+      }
     }else if(this.externalWorkRoot){
       await this.prepareExternalWork(this.env.SC2_GAME_TOOLKIT_HOME?await fs.realpath(this.env.SC2_GAME_TOOLKIT_HOME):undefined);
     }
@@ -145,7 +158,7 @@ export class NativeGameBridge {
     if(renderBackend==='auto'&&this.client instanceof GameStdioClient){
       const configured=this.env.SC2GAME_RENDER_BACKEND;
       if(configured==='vulkan'||configured==='legacy')renderBackend=configured;
-      else if(!supportsCpu)renderBackend=await resolveRenderer('auto');
+      else if(!supportsCpu && this.runtimeIdentity?.provenance!=='pinned_local_api')renderBackend=await resolveRenderer('auto');
     }
     // Retain ownership for cleanup even when the launch response is lost.
     this.source={file:real,sha256:before,confirmed:false};

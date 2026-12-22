@@ -3,7 +3,7 @@ import path from 'node:path';
 import {createHash} from 'node:crypto';
 
 const sha=(b:Buffer)=>createHash('sha256').update(b).digest('hex');
-export interface GameRuntimeIdentity {provenance:'pinned_release'|'external_unpinned';releaseTag?:string;archiveSha256?:string;verifiedFiles?:number;binaryOverride:boolean}
+export interface GameRuntimeIdentity {provenance:'pinned_release'|'external_unpinned'|'pinned_local_api';releaseTag?:string;archiveSha256?:string;verifiedFiles?:number;binaryOverride:boolean}
 /** Verify the full release manifest before starting Python. External development installs remain explicit. */
 export async function verifyGameRuntime(home:string,binaries?:string,options:{requiredRelease?:string;pin?:{version:string;archiveSha256:string;manifestSha256:string}}={}):Promise<GameRuntimeIdentity>{
  const receiptFile=path.join(home,'sc2-game-runtime.json');
@@ -38,4 +38,17 @@ export async function verifyGameRuntime(home:string,binaries?:string,options:{re
  }
  for(const directory of ['app','bin','galaxy'])try{await checkAdditions(path.join(home,directory),directory);}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}
  return {provenance:'pinned_release',releaseTag:receipt.releaseTag,archiveSha256:pin.archiveSha256,verifiedFiles:entries.length,binaryOverride:false};
+}
+
+/** Only the reviewed standalone client may replace the Python frontend. */
+export async function standaloneGameAdapter(home:string):Promise<string|undefined>{
+ const file=path.join(home,"SC2GameAdapter.exe");
+ const stat=await fs.lstat(file).catch((error:NodeJS.ErrnoException)=>{
+   if(error.code==="ENOENT")return undefined;
+   throw error;
+ });
+ if(!stat)return undefined;
+ if(!stat.isFile()||stat.size>32*1024*1024||sha(await fs.readFile(file))!=="cdf5d25db2f41beff99cf35928fc58d1fda3968f34dfd6a66fd081918d21a91b")
+   throw Error("GAME_STANDALONE_ADAPTER_CHANGED");
+ return file;
 }
