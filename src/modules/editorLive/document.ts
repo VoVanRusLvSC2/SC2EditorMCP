@@ -90,10 +90,13 @@ export class LiveDocument {
       mtimeMs: stat.mtimeMs,
     };
   }
-  private async window(target: Target, previous?: EditorWindow) {
+  private async window(target: Target, previous?: EditorWindow, allowCutsceneStatus = false) {
     let w = this.desktop.window
       ? await this.desktop.window(target.windowId)
       : (await this.desktop.windows()).find((w) => w.windowId === target.windowId);
+    if (w && allowCutsceneStatus && cutsceneMapCaption(w) !== undefined) {
+      w = await this.cutsceneOwner(w);
+    }
     if (
       w &&
       !w.title.startsWith("Terrain - [") &&
@@ -114,7 +117,7 @@ export class LiveDocument {
   async status(input: Target) {
     const target = documentTargetSchema.parse(input);
     const archive = await this.archive(target.archive);
-    const w = await this.window({ ...target, archive: archive.archive });
+    const w = await this.window({ ...target, archive: archive.archive }, undefined, true);
     const state = await readDocumentState(this.desktop, w, archive.archive);
     return {
       ...archive,
@@ -414,6 +417,13 @@ export class LiveDocument {
       });
     });
   }
+  private async cutsceneOwner(window: EditorWindow) {
+    const caption = mapCaptionKey(cutsceneMapCaption(window));
+    const owners = (await this.desktop.windows()).filter(frame => frame.processId === window.processId &&
+      frame.processStart === window.processStart && caption ===
+      mapCaptionKey(/^Terrain - \[(.+)\] - StarCraft II Editor$/.exec(frame.title)?.[1]));
+    return owners.length === 1 ? owners[0] : undefined;
+  }
   private async historyFrame(target: Target, previous?: EditorWindow) {
     const window = this.desktop.window
       ? await this.desktop.window(target.windowId)
@@ -421,15 +431,8 @@ export class LiveDocument {
     if (!window || !/^.+ - \[.+\] - StarCraft II Editor$/.test(window.title) ||
         (previous && (previous.processId !== window.processId || previous.processStart !== window.processStart)))
       throw Error("LIVE_HISTORY_WINDOW_CHANGED");
-    const cutsceneCaption = cutsceneMapCaption(window);
-    let owner = window;
-    if (cutsceneCaption !== undefined) {
-      const terrain = (await this.desktop.windows()).filter(frame => frame.processId === window.processId &&
-        frame.processStart === window.processStart && mapCaptionKey(cutsceneCaption) ===
-        mapCaptionKey(/^Terrain - \[(.+)\] - StarCraft II Editor$/.exec(frame.title)?.[1]));
-      if (terrain.length !== 1) throw Error("LIVE_HISTORY_WINDOW_CHANGED");
-      owner = terrain[0];
-    }
+    const owner = cutsceneMapCaption(window) === undefined ? window : await this.cutsceneOwner(window);
+    if (!owner) throw Error("LIVE_HISTORY_WINDOW_CHANGED");
     if (!await currentDocumentMatches(this.desktop, owner, target.archive)) throw Error("LIVE_HISTORY_WINDOW_CHANGED");
     return window;
   }

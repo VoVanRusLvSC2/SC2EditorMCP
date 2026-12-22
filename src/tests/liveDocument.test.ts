@@ -70,6 +70,18 @@ async function fixture(t: test.TestContext) {
   };
 }
 
+test("Cutscenes status reads its unique Terrain owner and rejects ambiguity", async t => {
+  const f = await fixture(t);
+  const scene = { ...f.state.window, windowId: "456",
+    title: `Cutscenes - [${f.target.archive}* > Scene*] - StarCraft II Editor` };
+  f.state.relatedFrames.push(scene);
+  const target = { ...f.target, windowId: scene.windowId };
+  assert.equal((await f.document.status(target)).windowId, f.target.windowId);
+  f.state.relatedFrames.push({ ...f.state.window, windowId: "789" });
+  await assert.rejects(f.document.status(target), /LIVE_DOCUMENT_WINDOW_CHANGED/);
+  assert.equal(f.state.calls, 0);
+});
+
 for (const inline of [false,true]) test("native Save acknowledges the owned Turret XML after its yaw rate is serialized via " + (inline ? "inline" : "file"), {
   skip: !archiveBackendAvailable(),
 }, async (t) => {
