@@ -67,5 +67,21 @@
     "nativeSave": "saved",
     "afterSha256": "2bba78a762351eef0a15a017f6d93f5329c7bf5759ac936a3ab6629e14c67038",
     "savedEffectDataXml": "<CEffectDamage id=\"QAVerifyDamageDec22\">"
+  },
+  "live.data.author_group": {
+    "archive": "UnitDelete.SC2Map",
+    "groupId": "5b061010-38a2-489c-8932-46b78ba3e985",
+    "receipts": [
+      {
+        "component": "Base.SC2Data/GameData/EffectData.xml",
+        "status": "applied"
+      }
+    ],
+    "nativeModelVerified": true,
+    "savedCatalogReadback": {
+      "before": "2bba78a762351eef0a15a017f6d93f5329c7bf5759ac936a3ab6629e14c67038",
+      "after": "68975205b52c295168eb39a8c2f9f431e35493605bf49390826bf3433ed74d11",
+      "node": "<CEffectDamage id=\"QAVerifyDamageDec22\">\r\n        <EditorCategories value=\"\"/>\r\n        <Amount value=\"17\"/>\r\n    </CEffectDamage>"
+    }
   }
 }
