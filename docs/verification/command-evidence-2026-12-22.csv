@@ -186,7 +186,7 @@
 "live.data.group_recover";"Проверен только отказ";"024adb16edf3b0276b646b366619b834fd266740784de616ba020885cb92f2a2"
 "live.data.list";"Проверено частично · локальные каталоги пусты";"024adb16edf3b0276b646b366619b834fd266740784de616ba020885cb92f2a2"
 "live.data.read";"Отдельный вызов · см. детали";"024adb16edf3b0276b646b366619b834fd266740784de616ba020885cb92f2a2"
-"live.data.release";"Только тесты · возможна имитация";"fbecdea8134848e9de3b9cd78bd859625b2a6167cf223754fbe0bc004f95a5ab"
+"live.data.release";"Подтверждён сценарий Editor";"fbecdea8134848e9de3b9cd78bd859625b2a6167cf223754fbe0bc004f95a5ab"
 "live.data.remove_unit";"Отдельный вызов · см. детали";"27699ca50d347cd14511dd849ac957102885ec2f1515b5df3a254a027afcc86a"
 "live.data.shortcuts";"Отдельный вызов · см. детали";"d55c4fe0b3e18f4659cf48c3df329bc422ecc4531a5542ba58234afbe01cfe10"
 "live.disconnect";"Отдельный вызов · см. детали";"bb57a3adb4a3b8559eab90ea7230b43075ef971132b7ccd92889041c6c73b1bb"

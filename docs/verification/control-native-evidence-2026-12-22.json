@@ -130,5 +130,20 @@
     "component": "ComponentList.SC2Components",
     "componentSha256": "93f15111f8dc5df856727d56ebac48ba39dd424fc69dfe05a10c72855ab89fc1",
     "count": 10
+  },
+  "live.data.release": {
+    "before": "8c3026bcadf2a8823193f0470a007f46c90ccec9dac193fba5ed6d8abfed2f83",
+    "after": "8c3026bcadf2a8823193f0470a007f46c90ccec9dac193fba5ed6d8abfed2f83",
+    "release": {
+      "released": true,
+      "mapMutation": false
+    },
+    "reuse": [
+      {
+        "type": "text",
+        "text": "LIVE_DATA_SNAPSHOT_EXPIRED"
+      }
+    ],
+    "snapshotId": "260c8e9c-e115-4e64-b70e-f2836baa6883"
   }
 }
