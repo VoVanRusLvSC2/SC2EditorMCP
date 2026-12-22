@@ -1,0 +1,27 @@
+{
+  "gameLaunched": false,
+  "aiSdkImported": true,
+  "foreignFilePreserved": true,
+  "editorLaunched": false,
+  "install": true,
+  "components": {
+    "version": "1.22.0",
+    "editorToolkit": true,
+    "gameToolkit": true,
+    "modkitFull": true,
+    "sc2Ida": true,
+    "galaxy": true,
+    "dataHelper": true,
+    "localization": true,
+    "aiButton": "editor-ai-button",
+    "editorLaunched": false
+  },
+  "discovery": 685,
+  "sha256": "346a47076283f6b6f55395d426de296f0c40e33e5d71e79636a536ee6f7c83b2",
+  "size": 559445857,
+  "version": "1.22.0",
+  "uninstall": true,
+  "artifact": "SC2EditorMCP-1.22.0-Full-Setup-x64.exe",
+  "baseCommit": "5f71c4c72f966b2d15ffde4feac4b9c67f3f9e50",
+  "scope": "Windows developer host, fresh isolated install directory. No clean OS or Editor/game execution."
+}

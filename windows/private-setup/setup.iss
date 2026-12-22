@@ -1,0 +1,74 @@
+#define Product "SC2EditorMCP 1.22"
+#ifndef Payload
+  #error Supply /DPayload with a verified managed MCP slot
+#endif
+#ifndef Extras
+  #error Supply /DExtras with the verified offline toolkit files
+#endif
+#ifndef Output
+  #error Supply /DOutput for the local installer
+#endif
+[Setup]
+AppId={code:ProductId}
+AppName={#Product}
+AppPublisher=VoVanRusLvSC2
+AppVersion=1.22.0
+DefaultDirName={localappdata}\Programs\SC2EditorMCP-1.22
+DefaultGroupName={#Product}
+UsePreviousLanguage=no
+PrivilegesRequired=lowest
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+UninstallDisplayName={#Product} (offline toolkits)
+OutputDir={#Output}
+OutputBaseFilename=SC2EditorMCP-1.22.0-Full-Setup-x64
+Compression=lzma2/fast
+SolidCompression=yes
+WizardStyle=modern
+DisableProgramGroupPage=yes
+CloseApplications=no
+RestartApplications=no
+SetupLogging=yes
+
+[Languages]
+Name: "english"; MessagesFile: "compiler:Default.isl"
+Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
+
+[Files]
+Source: "{#Payload}\*"; DestDir: "{app}\mcp"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#Extras}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "toolkit-config.mjs"; DestDir: "{app}"; Flags: ignoreversion
+Source: "SC2-MCP.cmd"; DestDir: "{app}"; Flags: ignoreversion
+Source: "Check-Installation.cmd"; DestDir: "{app}"; Flags: ignoreversion
+
+[Icons]
+Name: "{group}\SC2EditorMCP Workbench"; Filename: "{app}\SC2-MCP.cmd"; Parameters: "--workbench"; WorkingDir: "{userdocs}"
+Name: "{group}\Editor AI Button"; Filename: "{app}\SC2-MCP.cmd"; Parameters: "--ai-button"; WorkingDir: "{userdocs}"
+Name: "{group}\Check installation"; Filename: "{app}\Check-Installation.cmd"; WorkingDir: "{app}"
+Name: "{group}\Uninstall"; Filename: "{uninstallexe}"
+
+[Code]
+function ProductId(Param: String): String;
+begin
+  Result := 'SC2EditorMCP.Private.1.22';
+  if ExpandConstant('{param:SC2SELFTEST|0}') = '1' then Result := Result + '.Test';
+end;
+function ToolConfig(Mode: String): Boolean;
+var ExitCode: Integer;
+begin
+  Result := Exec(ExpandConstant('{app}\mcp\runtime\node.exe'),
+    '"' + ExpandConstant('{app}\toolkit-config.mjs') + '" ' + Mode,
+    ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, ExitCode) and (ExitCode = 0);
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+    if not ToolConfig('configure') then RaiseException('Offline toolkit configuration failed.');
+end;
+
+procedure CurUninstallStepChanged(Step: TUninstallStep);
+begin
+  if Step = usUninstall then
+    if not ToolConfig('unlink') then RaiseException('Toolkit links could not be verified.');
+end;
