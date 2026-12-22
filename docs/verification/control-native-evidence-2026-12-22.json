@@ -121,5 +121,14 @@
       "archiveSha256": "04754ce7d94312cea9b0840f6fb194745e5cc3560f25e81e1497e36fcd2cc80f",
       "unitDataXml": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n<Catalog>\r\n    <CUnit id=\"ProofRelayUnitC83\">\r\n        <Race value=\"Terr\"/>\r\n        <EditorCategories value=\"\"/>\r\n        <LifeMax value=\"173\"/>\r\n    </CUnit>\r\n</Catalog>\r\n"
     }
+  },
+  "live.refresh.call": {
+    "archive": "UnitDelete.SC2Map",
+    "tool": "document.components.inspect",
+    "sessionId": "a72329d6-32ac-42f5-97b1-b002415cfa16",
+    "archiveSha256": "8c3026bcadf2a8823193f0470a007f46c90ccec9dac193fba5ed6d8abfed2f83",
+    "component": "ComponentList.SC2Components",
+    "componentSha256": "93f15111f8dc5df856727d56ebac48ba39dd424fc69dfe05a10c72855ab89fc1",
+    "count": 10
   }
 }
