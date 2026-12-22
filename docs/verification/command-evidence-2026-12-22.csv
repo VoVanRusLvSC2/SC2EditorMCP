@@ -66,7 +66,7 @@
 "cutscene.render";"Отдельный вызов · см. детали";"477ec82373abfc829aca78a47c58ec8ff170d88b8e7ec778a1a91d1d4f985f94";"Офлайн-сценарий";"WebGL2, PNG шириной 1280";"engine/csqa.json"
 "cutscene.rig_info";"Отдельный вызов · см. детали";"cfafb32589cbbc1578243edeb73702b5fcd7c4b1e8908ba3e09a0f870168ce27";"Офлайн-сценарий";"exercise.mjs";"followup/cutscene.rig_info.json"
 "cutscene.runtime.generate_trigger";"Отдельный вызов · см. детали";"477ec82373abfc829aca78a47c58ec8ff170d88b8e7ec778a1a91d1d4f985f94";"Офлайн-сценарий";"Вызов Galaxy для группы игроков";"engine/csqa.json"
-"cutscene.runtime.validate";"Требуется внешний адаптер";"16ebd82a539a70a17bd23245a7ebe99501feb4515b0e9ae5355211f5b6a01a22";"Editor или игра";"Dead Air, сборка 98745. Создание на такте 104. Событие EndScene и завершение ожидания на такте 811. Изображение и звук не сравнивались.";"engine/cutscene.runtime.validate.json"
+"cutscene.runtime.validate";"SC2 98745 · DeadAir, EndScene и возврат из ожидания через тестовый адаптер";"16ebd82a539a70a17bd23245a7ebe99501feb4515b0e9ae5355211f5b6a01a22";"Editor или игра";"Dead Air, сборка 98745. Создание на такте 104. Событие EndScene и завершение ожидания на такте 811. Изображение и звук не сравнивались.";"engine/cutscene.runtime.validate.json"
 "cutscene.save";"Отдельный вызов · см. детали";"8f62a1c9938eb78ad6b09b5724dd1bb21edf22c85b436d6cc766b0767bce89d0";"Офлайн-сценарий";"SHA-256 файла совпал";"engine/cs3qa.json"
 "cutscene.schema.coverage";"Карта · см. ответ";"477ec82373abfc829aca78a47c58ec8ff170d88b8e7ec778a1a91d1d4f985f94";"Офлайн-сценарий";"52 типа, 665 свойств";"engine/csqa.json"
 "cutscene.schema.inspect";"Карта · см. ответ";"477ec82373abfc829aca78a47c58ec8ff170d88b8e7ec778a1a91d1d4f985f94";"Офлайн-сценарий";"Узлы и свойства";"engine/csqa.json"

@@ -1,0 +1,19 @@
+{
+  "command": "cutscene.runtime.validate",
+  "installedVersion": "1.22.0",
+  "scene": "DeadAir.SC2Cutscene",
+  "fixtureAdapter": true,
+  "engineBuild": 98745,
+  "markersGameLoops": {
+    "init": 1,
+    "created": 103,
+    "endEvent": 831,
+    "waitReturned": 831
+  },
+  "sceneSha256": "29f77b675299d91b188a23b6e2c1026c70862d731b9b0e57b6955a1cfdeb5334",
+  "baseMapSha256": "0f9e76b9c4d6be65ac9034ed46f7503878ece98241c992b930cfc7200853e818",
+  "archiveSha256": "bfbd4e9eac1e01448a99ad390ed46c6822296334059da40d5483015e537a6adf",
+  "observationsSha256": "8dfa2fbbdd30085605dc639a940625e594a41c525d4de582330567a5792dd07e",
+  "adapterOutputSha256": "24d6ab9f7bb1c479f2604a509d012a814969d240347993ad6da73d03616b8560",
+  "sourceUnchanged": true
+}
