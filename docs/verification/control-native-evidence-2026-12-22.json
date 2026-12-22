@@ -110,5 +110,16 @@
     "component": "t3TextureMasks",
     "beforeMaskSha256": "f4786c8007103a1c77576fbf778ad49f250b59662f2164a42e79334d63408847",
     "afterMaskSha256": "3d47495bee4ea48b677904bebe82d2bd6689e0441f37543e89d3c7be91a7d487"
+  },
+  "live.data.attach_unit_ability": {
+    "archive": "CellsCheck.SC2Map",
+    "attach_unit_ability": {
+      "archiveSha256": "3b4d187ec3ce0b1136132d3e9589b7290b8c75a556b67093f575cbe7556e74bf",
+      "unitDataXml": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n<Catalog>\r\n    <CUnit id=\"ProofRelayUnitC83\">\r\n        <Race value=\"Terr\"/>\r\n        <EditorCategories value=\"\"/>\r\n        <LifeMax value=\"173\"/>\r\n        <AbilArray Link=\"ProofRelayAbilityC83\"/>\r\n    </CUnit>\r\n</Catalog>\r\n"
+    },
+    "detach_unit_ability": {
+      "archiveSha256": "04754ce7d94312cea9b0840f6fb194745e5cc3560f25e81e1497e36fcd2cc80f",
+      "unitDataXml": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n<Catalog>\r\n    <CUnit id=\"ProofRelayUnitC83\">\r\n        <Race value=\"Terr\"/>\r\n        <EditorCategories value=\"\"/>\r\n        <LifeMax value=\"173\"/>\r\n    </CUnit>\r\n</Catalog>\r\n"
+    }
   }
 }
