@@ -54,5 +54,18 @@
     "afterSha256": "17f522f31a54f7bae4ef873ab5a21eecd1dd6ae5d02bdb7a065a90fc2c8f6fa9",
     "changes": [],
     "draftCount": 0
+  },
+  "live.data.create_damage_effect": {
+    "archive": "UnitDelete.SC2Map",
+    "beforeSha256": "17f522f31a54f7bae4ef873ab5a21eecd1dd6ae5d02bdb7a065a90fc2c8f6fa9",
+    "status": "applied",
+    "after": {
+      "name": "QA Verify Damage Dec22",
+      "id": "QAVerifyDamageDec22",
+      "type": "CEffectDamage"
+    },
+    "nativeSave": "saved",
+    "afterSha256": "2bba78a762351eef0a15a017f6d93f5329c7bf5759ac936a3ab6629e14c67038",
+    "savedEffectDataXml": "<CEffectDamage id=\"QAVerifyDamageDec22\">"
   }
 }
