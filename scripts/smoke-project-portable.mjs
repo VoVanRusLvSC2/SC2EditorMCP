@@ -86,10 +86,12 @@ try {
   const send = (method, params) =>
     new Promise((resolve, reject) => {
       const requestId = ++id;
+      // The functional smoke run includes cold imports and native archive round trips.
+      const timeoutMs = method === "tools/call" ? 120000 : method === "initialize" ? 60000 : 15000;
       const timer = setTimeout(() => {
         pending.delete(requestId);
-        reject(new Error(`Timeout: ${method}`));
-      }, 15000);
+        reject(new Error(`Timeout after ${timeoutMs} ms: ${params.name ?? method}`));
+      }, timeoutMs);
       pending.set(requestId, { resolve, reject, timer });
       child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: requestId, method, params }) + "\n");
     });

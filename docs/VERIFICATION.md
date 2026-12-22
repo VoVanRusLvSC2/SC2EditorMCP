@@ -14,6 +14,14 @@ historical classifications were 658 offline scenarios, 15 Editor or game
 checks, 9 Toolkit checks, 2 partial checks and 1 failed run. Use the current
 evidence column and dated native observations for subsequent retests.
 
+A fresh GitHub clone at `5feee098` passed `npm ci` and `npm run build:release`
+on Windows. The separate portable package from the development checkout
+includes the verified EditorLive adapters and bundled Node. Its smoke run
+exercised GUI trigger authoring, Data, lighting, archive export and reopen,
+and HTTP health on disposable inputs. The local self-extracting beta package
+has SHA-256 `75f97e6384cf7e571d11983c0a1b7fc043350f474d00d4c1f9bd620fba3da62d`.
+Game Toolkit and private ModKit are separate installations.
+
 The recovered candidate used a generated map entry point. Recovery 3.2.6
 (`d01d9c48`) also has a reproducible failure for an authored entry point.
 On a disposable copy call `recovery.build` with a saved map template and a
