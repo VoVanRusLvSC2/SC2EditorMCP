@@ -145,5 +145,16 @@
       }
     ],
     "snapshotId": "260c8e9c-e115-4e64-b70e-f2836baa6883"
+  },
+  "live.refresh.apply + live.refresh.recover": {
+    "archive": "UnitDelete.SC2Map",
+    "applyStatus": "pending_native",
+    "recoverStatus": "refreshed",
+    "pendingId": "ee773b2d-74cb-4a28-8057-5e30a79e2754",
+    "revisionId": "c39f5daf-6031-45f4-90a6-96455dcd0c72",
+    "archiveSha256": "e195136df4102d295151c87421e05597134dce5cc13f63cdf011b5e23152cdee",
+    "finalPendingStatus": "no_pending",
+    "asset": "Assets/QA/sample-f81d2aa1-25b9-4cf4-b21f-90055efe0ba5.txt",
+    "verifiedContent": "Refresh control f81d2aa1-25b9-4cf4-b21f-90055efe0ba5"
   }
 }
