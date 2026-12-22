@@ -156,5 +156,23 @@
     "finalPendingStatus": "no_pending",
     "asset": "Assets/QA/sample-f81d2aa1-25b9-4cf4-b21f-90055efe0ba5.txt",
     "verifiedContent": "Refresh control f81d2aa1-25b9-4cf4-b21f-90055efe0ba5"
+  },
+  "live.refresh.compile_begin + live.refresh.compile_finish": {
+    "status": "prepared",
+    "sessionId": "f2f38370-68b3-4fd9-ab01-2780de35a8f5",
+    "jobId": "2d108205-2011-428e-90c1-f6d98eae3f95",
+    "adopted": true,
+    "nativeCompilePassed": true,
+    "gameplayVerified": false,
+    "receipt": {
+      "status": "prepared",
+      "sessionId": "f2f38370-68b3-4fd9-ab01-2780de35a8f5",
+      "jobId": "2d108205-2011-428e-90c1-f6d98eae3f95",
+      "sourceSha256": "d3b75e742f6ee87f5b2010d5872ae3023ed25ca9b65f2f0ec54c8a2fa70ad143",
+      "sha256": "3243fefacecd378696f958e18370e828820a6cfad32224af7e3d58683297dce0",
+      "nativeCompilePassed": true,
+      "editorChanged": false,
+      "gameplayVerified": false
+    }
   }
 }
