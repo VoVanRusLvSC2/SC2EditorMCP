@@ -22,7 +22,7 @@ import { definitionsFor, sameGuiType, type GuiDefinitions, type GuiTypeRef } fro
 import { encode, localRef, typeElementFragment } from "./xmlFragments.js";
 export { encode, localRef } from "./xmlFragments.js";
 
-export {
+export type {
   FunctionDef,
   GuiCall,
   GuiChild,
@@ -38,6 +38,8 @@ export {
   Parameter,
   Registry,
   RenderContext,
+} from "./guiRegistry.js";
+export {
   describeFunction,
   digest,
   functionSupport,
