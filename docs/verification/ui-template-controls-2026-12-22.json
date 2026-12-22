@@ -1,0 +1,49 @@
+{
+  "command": "ui.runtime_probe",
+  "build": 98745,
+  "interface": "SC2 local API with Galaxy property readback",
+  "renderBytes": 691200,
+  "lastGameLoop": 144,
+  "controls": {
+    "explicitSize": {
+      "handle": true,
+      "dialogParent": true,
+      "width231": true,
+      "height83": true,
+      "childHandle": true,
+      "childWidth77": false
+    },
+    "customTemplate": {
+      "handle": true,
+      "dialogParent": true,
+      "width231": false,
+      "height83": false,
+      "childHandle": true,
+      "childWidth77": false
+    },
+    "missingTemplate": {
+      "handle": true,
+      "dialogParent": true,
+      "width231": false,
+      "height83": false,
+      "childHandle": true,
+      "childWidth77": false
+    },
+    "standardTemplate": {
+      "handle": true,
+      "dialogParent": true,
+      "width231": false,
+      "height83": false,
+      "childHandle": true,
+      "childWidth77": false
+    }
+  },
+  "distinguishedCustomTemplate": false,
+  "outcome": "inconclusive",
+  "sha256": {
+    "game.log": "97bb51625c4625adc41b3db39c9aa0dc8c7a42c0c675d54db60ed386d7a40275",
+    "source/MapScript.galaxy": "c5973222f77db4dd65ee785b06e131a40e2cd3fb4f31edb4394bbf4d05cceedb",
+    "Probe.SC2Map": "cb30defc10fe364becc57a8c8529db4a367c5dafe73e4dff45caa95cbf5c687b",
+    "observations.json": "40aa4e201ffc8d0d1d1d7432e170fb576ff4bb05dab980db241d167cbc50b574"
+  }
+}
