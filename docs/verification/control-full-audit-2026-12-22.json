@@ -1,0 +1,71 @@
+{
+  "command": "editor.data.audit",
+  "editorBuild": 98745,
+  "startedAt": "2026-12-22T14:29:28.373Z",
+  "finishedAt": "2026-12-22T15:12:30.461Z",
+  "jobState": "SUCCEEDED",
+  "status": "NATIVE_DATA_AUDIT_COMPLETED_WITH_COVERAGE_GAPS",
+  "outcome": "incomplete",
+  "archiveSha256Before": "977ebead137c0aaff8f26f3bf09ffc5f7f9be77c7a2e4cc6f99ca12121aef9fd",
+  "archiveSha256After": "977ebead137c0aaff8f26f3bf09ffc5f7f9be77c7a2e4cc6f99ca12121aef9fd",
+  "catalogs": 109,
+  "catalogTraversalComplete": true,
+  "referenceAndFileValidationComplete": false,
+  "validationPassed": null,
+  "counts": {
+    "objects": 39291,
+    "fieldsVisited": 5162986,
+    "leafValuesVisited": 4870444,
+    "getterErrors": 0,
+    "unclassifiedValues": 800701,
+    "valueSerializationErrors": 0,
+    "recordedFieldValues": 4870444,
+    "serializedFieldValues": 4870444,
+    "references": 71671,
+    "references_present": 46845,
+    "references_missing": 21948,
+    "references_unknown": 2878,
+    "resourceOccurrences": 42954,
+    "resourceOccurrencesUnclassified": 1201,
+    "resources_present": 18308,
+    "resources_missing": 3121,
+    "uniqueResources": 21429,
+    "findings": 66082,
+    "diagnosticPhasesNotConfirmedClear": 0,
+    "nativeDiagnosticErrors": 0
+  },
+  "unknownReferenceReasons": {
+    "templateToken": 2863,
+    "objectToken": 15,
+    "emptyTarget": 0,
+    "other": 0
+  },
+  "fieldValueCoverage": {
+    "recordingAvailable": true,
+    "complete": true,
+    "recordedValues": 4870444,
+    "serializedValues": 4870444,
+    "serializationErrors": 0,
+    "representation": "original native UTF-8 type serialization; verified numeric/color/vector storage includes valueBits (encoding 2); CFixed also retains scalarBits",
+    "runtimePlayerStateIncluded": false
+  },
+  "artifacts": {
+    "reportArtifact": {
+      "bytes": 494467,
+      "sha256": "a15cc409e92a0e4dfe0a9739a3e64ab03d390f220527a4819710285095eb4f28"
+    },
+    "indexArtifact": {
+      "bytes": 2769924096,
+      "sha256": "dc25b20d00e3c4a5f3298b3596d8f1aa8b090ab9bb54287f792d993cc282d3fc"
+    },
+    "objectsArtifact": {
+      "bytes": 779672535,
+      "sha256": "e52a30753d838064565ac607554f9cb9c9d39ff842e53968dc8381d144c47cdd"
+    },
+    "findingsArtifact": {
+      "bytes": 96950509,
+      "sha256": "dc9a0e68f4b0e887c0e69174fa2782460885058fbde5dd7147df21da384deebe"
+    }
+  },
+  "rawRunSha256": "b44a48b8d31097189fa220b9d159a5d58bd659aef39f346a475bd186164f8e4c"
+}
